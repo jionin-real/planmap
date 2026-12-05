@@ -8,7 +8,7 @@
 |---|---|
 | `model.py` | Task, Decision, Check, Claim; field and actor-name validation; file mapping |
 | `frontmatter.py` | the YAML subset: parse and encode |
-| `store.py` | find and create the project, format marker, read and write files and claims, lock, ids |
+| `store.py` | find and create the project, which folder may be one, one project per server process, format marker, read and write files and claims, lock, ids |
 | `graph.py` | blockers, readiness (including assumed and others' claims), cycles, ordering, due checks |
 | `ops.py` | changes: add task, add decision, update; actor and claim rules; replies to a change |
 | `query.py` | all text answers of the tools, paging |
@@ -55,12 +55,23 @@ Russian words remain only as recognized input (importer, similar).
 - MCP versions 2024-11-05 to 2025-11-25 (with `initialize`). The 2026-07-28
   revision removes that handshake; clients that speak only it cannot connect. P-06.
 - Project root: nearest `.planmap/` from the working directory up to the repository
-  root, or `planmap mcp --root`. Planned order (P-06): `--root`,
+  root, or from `planmap mcp --root`. Planned order (P-06): `--root`,
   `CLAUDE_PROJECT_DIR`, working directory. No `PLANMAP_ROOT`: a variable set in a
   shell profile would point agents of every project at one plan.
-- Isolation gaps today (P-14): a server started outside any project still lists
-  its tools; `init` accepts the home directory, and every folder under it that is
-  not a repository then sees that plan.
+
+## Isolation
+
+- The home directory (as the process environment names it), folders above it and
+  the file system root are never a project: `init` refuses, an existing
+  `.planmap/` there is ignored.
+- Outside a project the server sends no instructions, lists no tools and refuses
+  calls. The project is looked up on every request.
+- A server process serves one project: once found, it accepts no other.
+- With `--root`, the plan is served only to a process working at or below that
+  project's root.
+- A damaged or newer `.planmap/` still counts as a project, so a call can explain.
+- Nothing is written outside `.planmap/`: no project list, cache or settings.
+- Not covered: an agent with file or shell access under the same OS user.
 
 ## Testing
 
