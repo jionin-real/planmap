@@ -5,9 +5,20 @@ The import format is described in README.md.
 ## Layout
 
     .planmap/
-      .gitignore          lock and temporary files
+      .gitignore          lock, temporary files and claims
+      format              version of this format
       tasks/<id>.md       one task per file
       decisions/<id>.md   one decision per file
+      claims/<id>         who works on a task; local, ignored by git
+      .lock               writer lock; ignored by git
+
+## Format marker
+
+`.planmap/format` holds `1` and a newline. `planmap init` writes it; a missing file
+means 1 and reading never creates it. A higher number, anything that is not a
+positive number, or a symbolic link: every CLI command and MCP tool refuses (a
+higher number asks to upgrade planmap) and nothing is written. The MCP handshake
+and the tool list still answer. The check is repeated under the writer lock.
 
 ## Ids
 
@@ -28,8 +39,13 @@ changed or reused. Generated ids are `T-XXXX` / `D-XXXX` from
     effort: S
     roi_reason: Faster first screen for everyone
     created: 2026-12-06
+    created_by: claude-code#7Q2F
     closed:
     commit:
+    basis: assumed
+    source:
+      - docs/old-plan.md:12-18
+      - commit:1a2b3c4d
     checks:
       - due: 2026-12-20
         do: Open the home page on a slow network
@@ -48,7 +64,30 @@ changed or reused. Generated ids are `T-XXXX` / `D-XXXX` from
 | `effort` | no | `S`, `M`, `L` |
 | `roi_reason`, `commit` | no | single line |
 | `created`, `closed` | no | `YYYY-MM-DD` |
+| `created_by`, `closed_by` | no | actor name, single printable line, self-declared |
+| `basis` | no | `assumed` |
+| `source` | no | list of `path:line`, `path:first-last` or `commit:<hash>` |
 | `checks` | no | `due`, `do` required; `expect`; `status`: `pending`, `passed`, `failed` |
+
+`created_by`, `closed_by`, `basis` and `source` are written only when not empty, so
+older files gain no keys until one of these gets a value. There is no `updated_by`:
+it would turn concurrent edits of different fields into merge conflicts; git history
+says who changed what.
+
+`closed_by` appears and is cleared together with `closed`: it is set when `closed`
+is set and kept while the task moves between `done` and `rejected`. `import` sets
+`created_by` from `PLANMAP_ACTOR` and leaves `closed_by` empty.
+
+`source`: the path is relative and has no `..` part; line numbers start at 1 and
+`first` <= `last`; a hash is 4 to 64 hexadecimal digits. Only the form is checked,
+not that the target exists. planmap writes `source` as a block list; an inline list
+is read too. The `source:` field of the import format is unrelated (line numbers of
+the original plan, not stored).
+
+An `assumed` task is left out of the ready list and marked in `search`, `get` and
+`overview`. `update confirm=true` removes `basis` and keeps `source`; on a task
+without the mark it is refused. Dependencies and cycles treat it like any other.
+No tool argument sets `basis` or `source`.
 
 ## Decision
 
@@ -63,45 +102,47 @@ Keys `id`, `title` (what was decided), `date`; the body says why.
 - Conflict markers, duplicate keys or invalid values make the file unreadable; it
   is reported and left untouched.
 
-## Planned: format v1 (P-03, not implemented)
+## Actor
 
-### Format marker
+Who acts: the environment variable `PLANMAP_ACTOR`. Without it the MCP server uses
+the client name from `initialize` (`mcp` if there is none), `#` and 4 random
+characters, chosen once per process; the CLI then has no actor. A name keeps
+letters, digits and `._-@#+`; runs of whitespace become `-`; everything else is
+dropped; at most 40 characters (the client part at most 35). The operating system
+user name is never used, and no tool takes a name as an argument.
 
-`.planmap/format` holds `1`. A missing file means 1. A higher number: every
-command refuses and asks to upgrade planmap.
+## Claims
 
-### New task keys
+`.planmap/claims/<id>`, named exactly like the task, two lines:
 
-Written only when not empty, so existing files stay unchanged.
+    holder: claude-code#7Q2F
+    expires: 2026-12-06T16:00:00Z
 
-| Key | Value |
-|---|---|
-| `created_by`, `closed_by` | actor name, single line, self-declared |
-| `basis` | `assumed` |
-| `source` | list of `path:line`, `path:first-last` or `commit:<hash>` |
+`holder` is an actor name as above, `expires` is UTC to the second. A claim is in
+force until that moment; afterwards the task counts as free. A file of any other
+shape, or a symbolic link, also counts as free; `planmap validate` warns about it,
+and about a claim of a task that does not exist. Claims are written atomically under
+the writer lock, are not part of the task file and do not change its `rev`. Before
+writing one, planmap adds the line `claims/` to `.planmap/.gitignore` if it is
+missing, keeping the rest. They hold within one working copy only: other branches,
+worktrees and machines do not see them. `import` takes none.
 
-An `assumed` task is left out of the ready list until `update confirm=true`
-removes the mark. Checking that a source exists belongs to P-07.
+- `add` or `update` with `status=in_progress` takes the claim for 240 minutes;
+  repeating it extends the holder's own claim, never shortening it.
+- `update claim=<minutes>` (1 to 10080) sets the expiry that far from now; refused
+  unless the task is `in_progress` after the call. `claim=0` releases.
+- Any change of status to something other than `in_progress` releases the claim.
+- While another holder's claim is in force, `claim`, a change of status and
+  `status=in_progress` are refused without `force=true`; the reply then names whom
+  the claim was taken from. Other changes pass with a warning.
+- Without an actor nothing is claimed.
+- An `approved` task claimed by someone else is not ready.
+- Lists show `(mine)` or `@holder`, a long name cut to 8 characters, `…` and the
+  last 5; `get` shows the full name and the expiry. Marks take their room from the
+  title, so a marked line is no longer than a plain one.
 
-There is no `updated_by`: it would turn concurrent edits of different fields
-into merge conflicts. Git history says who changed what.
+## Revision
 
-### Claims
-
-`.planmap/claims/<id>`, ignored by git, valid within one working copy: holder
-and expiry time. An expired claim counts as free.
-
-- `status=in_progress` takes the claim for 4 hours;
-- `claim=<minutes>` renews it, `claim=0` releases it;
-- leaving `in_progress` releases it;
-- taking another holder's claim or changing the status of a claimed task is
-  refused without `force`; other fields may change, with a warning.
-
-### Actor
-
-`PLANMAP_ACTOR`, otherwise the MCP client name plus 4 random characters per
-server process. Never the operating system user name. Not a tool argument.
-
-### Revision
-
-`rev` is accepted with any change; a stale one is refused.
+`rev` (shown by `get`) is derived from the file's content. `update` accepts it with
+any change and refuses a stale one without changing anything. Replacing the
+description requires it.

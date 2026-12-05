@@ -17,7 +17,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from planmap import server, store  # noqa: E402
-from planmap.model import Check, Decision, Task  # noqa: E402
+from planmap.model import ACTOR_MAX, Check, Claim, Decision, Task  # noqa: E402
 
 BUDGET = 3000
 VERBS = ["Добавить", "Переписать", "Ускорить", "Проверить", "Убрать", "Настроить", "Описать", "Исправить"]
@@ -87,18 +87,30 @@ def ask(session, name, **arguments) -> str:
 
 
 def worst_case(root: Path) -> list[tuple[str, str]]:
-    """Every shown title is longer than the cut-off and entirely Cyrillic."""
+    """Every shown title is longer than the cut-off and entirely Cyrillic.
+
+    Every task that can carry them is also assumed and claimed by someone else
+    under the longest allowed name, entirely Cyrillic too.
+    """
     store.init(root)
     project = store.Project(root)
     long = "щ" * 200
+    # A fixed far future: the claims are in force and every run writes the same files.
+    held = Claim("щ" * ACTOR_MAX, dt.datetime(2999, 1, 1, tzinfo=dt.timezone.utc))
     project.save(Task(id="T-ROOT", title=long, status="idea", created="2026-01-01"), create=True)
     for index in range(60):
         status = "in_progress" if index < 5 else "approved"
         checks = [Check(due="2026-01-02", do=long, expect=long)] if index < 5 else []
         # Ids sort before the others so that search shows blocked lines.
         waits = ["T-ROOT", "T-B000", "T-B001"] if 5 <= index < 30 else []
-        project.save(Task(id=f"T-A{index:03d}", title=long, status=status, value=5, effort="M",
-                          parent="T-ROOT", depends_on=waits, checks=checks, created="2026-01-01"), create=True)
+        # Ready tasks (T-A030 on) stay unmarked: an assumed or claimed one would leave the list.
+        marked = index < 30
+        task = Task(id=f"T-A{index:03d}", title=long, status=status, value=5, effort="M",
+                    parent="T-ROOT", depends_on=waits, checks=checks, created="2026-01-01",
+                    basis="assumed" if marked else None)
+        project.save(task, create=True)
+        if marked:
+            project.save_claim(task.id, held)
     for name in ("T-B000", "T-B001"):
         project.save(Task(id=name, title=long, status="approved", created="2026-01-01"), create=True)
     session = server.Server(root)

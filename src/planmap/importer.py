@@ -15,7 +15,7 @@ from . import model, similar, store
 from .errors import PlanmapError
 from .graph import Graph
 from .model import CHECK_STATUSES, CLOSED_STATUSES, EFFORTS, STATUSES, Check, Decision, Task
-from .ops import today
+from .ops import env_actor, today
 
 MARKER = "<!-- planmap-import v1 -->"
 HEADING = re.compile(r"^##[ \t]+(task|decision)[ \t]*:[ \t]*(.*)$", re.IGNORECASE)
@@ -519,7 +519,10 @@ def write(project: store.Project, parsed: Parsed, skip_invalid: bool) -> Plan:
         result = plan(parsed, project.load())
         if result.invalid and not skip_invalid:
             return result
+        author = env_actor()
         for entry in result.ready:
+            if isinstance(entry.record, Task):
+                entry.record.created_by = author
             project.save(entry.record, create=True)
     return result
 

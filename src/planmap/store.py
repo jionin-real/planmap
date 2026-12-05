@@ -10,6 +10,7 @@ import contextlib
 import fcntl
 import hashlib
 import os
+import re
 import secrets
 import stat
 from dataclasses import dataclass, field
@@ -20,10 +21,13 @@ from .errors import ParseError, PlanmapError
 
 DIR_NAME = ".planmap"
 KINDS = {"task": "tasks", "decision": "decisions"}
+FORMAT = 1
+FORMAT_NAME = "format"
+CLAIMS = "claims"
 ID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"  # no I, L, O, U
 ID_LENGTH = 4
 MAX_FILE_BYTES = 1_000_000
-_GITIGNORE = ".lock\n*.tmp\n"
+_GITIGNORE = f".lock\n*.tmp\n{CLAIMS}/\n"
 
 
 def find_root(start: Path) -> Path | None:
@@ -48,6 +52,8 @@ def init(root: Path) -> bool:
         project.subdir(sub, create=True)
     if not os.path.lexists(base / ".gitignore"):
         project.create_file(base / ".gitignore", _GITIGNORE)
+    if not os.path.lexists(base / FORMAT_NAME):
+        project.create_file(base / FORMAT_NAME, f"{FORMAT}\n")
     return not existed
 
 
@@ -77,6 +83,8 @@ class Snapshot:
     decisions: dict[str, model.Decision] = field(default_factory=dict)
     problems: list[Problem] = field(default_factory=list)
     names: set[str] = field(default_factory=set)  # every id a file name occupies
+    claims: dict[str, model.Claim] = field(default_factory=dict)  # by file name, expired ones too
+    claim_problems: list[Problem] = field(default_factory=list)  # unreadable claims count as free
 
     def task(self, task_id: str) -> model.Task | None:
         return self.tasks.get(task_id.casefold())
@@ -96,6 +104,7 @@ class Project:
         self.root = root.resolve()
         self.base = self.root / DIR_NAME
         _require_real_dir(self.base)
+        _check_format(self.base)
 
     @classmethod
     def discover(cls, start: Path) -> "Project":
@@ -150,7 +159,24 @@ class Project:
                     continue
                 target = snapshot.tasks if kind == "task" else snapshot.decisions
                 target[key] = record
+        self._load_claims(snapshot)
         return snapshot
+
+    def _load_claims(self, snapshot: Snapshot) -> None:
+        try:
+            directory = self.subdir(CLAIMS)
+            paths = sorted(directory.iterdir()) if directory.is_dir() else []
+        except (PlanmapError, OSError) as error:
+            snapshot.claim_problems.append(Problem(f"{DIR_NAME}/{CLAIMS}", str(error)))
+            return
+        for path in paths:
+            if path.name.startswith("."):  # temporary files
+                continue
+            try:
+                model.check_id(path.name)
+                snapshot.claims[path.name] = model.parse_claim(_read_text(path))
+            except (PlanmapError, OSError, UnicodeDecodeError) as error:
+                snapshot.claim_problems.append(Problem(self.relative(path), str(error)))
 
     def read(self, kind: str, path: Path):
         text = _read_text(path)
@@ -173,6 +199,7 @@ class Project:
             raise PlanmapError(f"cannot open lock file: {error.strerror}") from None
         try:
             fcntl.flock(handle, fcntl.LOCK_EX)
+            _check_format(self.base)  # it may have been upgraded while we waited
             yield
         finally:
             os.close(handle)
@@ -190,6 +217,45 @@ class Project:
         else:
             os.replace(self._write_temp(path, text), path)
         record.rev = revision(text)
+
+    def prepare_claim(self, task_id: str) -> Path:
+        """Make sure a claim of the task can be written and stays out of git. Returns its path."""
+        model.check_id(task_id)
+        self._ignore_claims()
+        path = self.subdir(CLAIMS, create=True) / task_id
+        if path.is_dir() and not path.is_symlink():
+            raise PlanmapError(f"{self.relative(path)} is a directory")
+        return path
+
+    def save_claim(self, task_id: str, claim: model.Claim) -> None:
+        path = self.prepare_claim(task_id)
+        os.replace(self._write_temp(path, model.serialize_claim(claim)), path)
+
+    def remove_claim(self, task_id: str) -> bool:
+        """Delete the claim file, if any. False if something is there and stays."""
+        model.check_id(task_id)
+        try:
+            os.unlink(self.subdir(CLAIMS) / task_id)
+        except FileNotFoundError:
+            pass
+        except (PlanmapError, OSError):
+            return False
+        return True
+
+    def _ignore_claims(self) -> None:
+        """Projects created before claims existed lack the ignore line: add it, keep the rest."""
+        path = self.base / ".gitignore"
+        if not os.path.lexists(path):
+            self.create_file(path, _GITIGNORE)
+            return
+        try:
+            text = _read_text(path)
+        except (PlanmapError, UnicodeDecodeError) as error:
+            raise PlanmapError(f"{self.relative(path)}: {error}") from None
+        if any(line.strip().strip("/") == CLAIMS for line in text.split("\n")):
+            return
+        separator = "" if not text or text.endswith("\n") else "\n"
+        os.replace(self._write_temp(path, f"{text}{separator}{CLAIMS}/\n"), path)
 
     def create_file(self, path: Path, text: str) -> None:
         """Atomically create a file, never overwriting an existing one."""
@@ -234,6 +300,25 @@ def new_id(prefix: str, taken: set[str]) -> str:
 
 def revision(text: str) -> str:
     return hashlib.sha256(text.replace("\r\n", "\n").encode("utf-8")).hexdigest()[:8]
+
+
+def _check_format(base: Path) -> None:
+    """Refuse a project this version does not understand. A missing marker means format 1."""
+    path = base / FORMAT_NAME
+    if not os.path.lexists(path):
+        return
+    try:
+        text = _read_text(path).strip()
+    except (PlanmapError, OSError, UnicodeDecodeError) as error:
+        raise PlanmapError(f"{path}: {error}; the project is left untouched") from None
+    number = text.lstrip("0") if re.fullmatch(r"[0-9]+", text) else ""
+    if not number:
+        raise PlanmapError(f"{path} does not hold a format number; the project is left untouched")
+    if number != str(FORMAT):
+        raise PlanmapError(
+            f"{path}: format {number[:20]} is newer than {FORMAT}, which this planmap understands; "
+            "upgrade planmap"
+        )
 
 
 def _require_real_dir(path: Path) -> None:

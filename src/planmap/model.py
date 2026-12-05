@@ -1,4 +1,4 @@
-"""Tasks and decisions, and their mapping to files."""
+"""Tasks, decisions and claims, and their mapping to files."""
 
 from __future__ import annotations
 
@@ -15,12 +15,19 @@ CLOSED_STATUSES = ("done", "rejected")
 EFFORTS = {"S": 1, "M": 2, "L": 4}
 VALUE_MIN, VALUE_MAX = 1, 5
 CHECK_STATUSES = ("pending", "passed", "failed")
+BASES = ("assumed",)
+ACTOR_MAX = 40
+ACTOR_PUNCTUATION = "._-@#+"
 
 ID_PATTERN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,62}[A-Za-z0-9_])?$")
+SOURCE_COMMIT = re.compile(r"commit:[0-9a-fA-F]{4,64}")
+SOURCE_LINES = re.compile(r"([0-9]{1,9})(?:-([0-9]{1,9}))?")
+CLAIM_TIME = "%Y-%m-%dT%H:%M:%SZ"
+CLAIM_TEXT = re.compile(r"holder: (\S+)\nexpires: ([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)\n?")
 
 TASK_KEYS = (
     "id", "title", "status", "parent", "depends_on", "value", "effort",
-    "roi_reason", "created", "closed", "commit", "checks",
+    "roi_reason", "created", "created_by", "closed", "closed_by", "commit", "basis", "source", "checks",
 )
 DECISION_KEYS = ("id", "title", "date")
 
@@ -77,6 +84,63 @@ def check_value(value) -> int:
     return value
 
 
+def check_source(value: str) -> str:
+    """Accept 'path:line', 'path:first-last' or 'commit:<hash>'. Only the form is checked."""
+    if SOURCE_COMMIT.fullmatch(value):
+        return value
+    path, _, lines = value.rpartition(":")
+    span = SOURCE_LINES.fullmatch(lines)
+    if (
+        span and path and path != "commit" and path.isprintable() and path == path.strip()
+        and not re.match(r"[/\\]|[A-Za-z]:[/\\]", path)
+        and ".." not in re.split(r"[/\\]", path)
+        and 1 <= int(span.group(1)) <= int(span.group(2) or span.group(1))
+    ):
+        return value
+    raise PlanmapError(
+        f"source must be 'path:line', 'path:first-last' (relative, no '..') or 'commit:<hash>', got {value!r}"
+    )
+
+
+def clean_actor(value, limit: int = ACTOR_MAX) -> str | None:
+    """A self-declared name reduced to characters that are safe in files and one-line answers."""
+    if not isinstance(value, str):
+        return None
+    text = "-".join(value[:1000].split())
+    return "".join(ch for ch in text if ch.isalnum() or ch in ACTOR_PUNCTUATION)[:limit] or None
+
+
+def utc_now() -> dt.datetime:
+    return dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+
+
+@dataclass
+class Claim:
+    """Who is working on a task and until when. Local to one working copy."""
+
+    holder: str
+    expires: dt.datetime  # UTC
+
+    @property
+    def until(self) -> str:
+        return self.expires.strftime(CLAIM_TIME)
+
+
+def parse_claim(text: str) -> Claim:
+    match = CLAIM_TEXT.fullmatch(text.replace("\r\n", "\n"))
+    if not match or clean_actor(match.group(1)) != match.group(1):
+        raise ParseError("expected the lines 'holder: name' and 'expires: YYYY-MM-DDTHH:MM:SSZ'")
+    try:
+        expires = dt.datetime.strptime(match.group(2), CLAIM_TIME)
+    except ValueError:
+        raise ParseError(f"bad expiry time: {match.group(2)}") from None
+    return Claim(match.group(1), expires.replace(tzinfo=dt.timezone.utc))
+
+
+def serialize_claim(claim: Claim) -> str:
+    return f"holder: {claim.holder}\nexpires: {claim.until}\n"
+
+
 @dataclass
 class Check:
     due: str
@@ -97,8 +161,12 @@ class Task:
     effort: str | None = None
     roi_reason: str | None = None
     created: str | None = None
+    created_by: str | None = None
     closed: str | None = None
+    closed_by: str | None = None
     commit: str | None = None
+    basis: str | None = None
+    source: list[str] = field(default_factory=list)
     checks: list[Check] = field(default_factory=list)
     body: str = ""
     extra: list[str] = field(default_factory=list)
@@ -182,6 +250,15 @@ def parse_task(text: str) -> Task:
             date = _scalar(values, key)
             setattr(task, key, check_date(date, key) if date else None)
         task.commit = _scalar(values, "commit")
+        for key in ("created_by", "closed_by"):
+            name = _scalar(values, key)
+            if name and not name.isprintable():
+                raise ParseError(f"'{key}' must be a single line")
+            setattr(task, key, name or None)
+        basis = _scalar(values, "basis")
+        task.basis = check_choice(basis, BASES, "basis") if basis else None
+        if "source" in values:
+            task.source = [check_source(item) for item in fm.decode_list(*values["source"])]
         if "checks" in values:
             task.checks = [_parse_check(pairs) for pairs in fm.decode_maps(*values["checks"])]
     except ParseError:
@@ -223,9 +300,16 @@ def serialize_task(task: Task) -> str:
         f"effort: {task.effort or ''}",
         f"roi_reason: {enc(task.roi_reason)}",
         f"created: {task.created or ''}",
+        *([f"created_by: {enc(task.created_by)}"] if task.created_by else []),
         f"closed: {task.closed or ''}",
+        *([f"closed_by: {enc(task.closed_by)}"] if task.closed_by else []),
         f"commit: {enc(task.commit)}",
+        *([f"basis: {task.basis}"] if task.basis else []),
     ]
+    if task.source:
+        lines.append("source:")
+        # A block list: a path may contain a comma, which the inline form cannot hold.
+        lines.extend(f"  - {enc(item)}" for item in task.source)
     if task.checks:
         lines.append("checks:")
         for check in task.checks:

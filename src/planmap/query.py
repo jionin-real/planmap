@@ -16,6 +16,7 @@ TITLE_CHARS = 70
 NOTE_CHARS = 40
 HEAD_QUOTA = 3  # due checks and work in progress on the first page of `next`
 BODY_CHARS = 8000
+HOLDER_HEAD, HOLDER_TAIL = 8, 5  # a long holder keeps its random suffix
 
 
 def clip(text: str, size: int) -> str:
@@ -30,13 +31,37 @@ def rating(task: Task) -> str:
     return f"v{task.value or '?'}/{task.effort or '?'}"
 
 
+def short_holder(name: str) -> str:
+    if len(name) <= HOLDER_HEAD + 1 + HOLDER_TAIL:
+        return name
+    return f"{name[:HOLDER_HEAD]}…{name[-HOLDER_TAIL:]}"
+
+
+def claim_mark(graph: Graph, task: Task) -> list[str]:
+    """'(mine)' or '@holder'. A holder name cannot contain brackets, so the two never mix."""
+    claim = graph.claim(task)
+    if claim is None:
+        return []
+    return [f"@{short_holder(claim.holder)}" if graph.foreign_claim(task) else "(mine)"]
+
+
+def basis_mark(task: Task) -> list[str]:
+    return [task.basis] if task.basis else []
+
+
+def marked_title(marks: list[str], title: str) -> str:
+    """Marks take their room from the title, so a marked line is no longer than a plain one."""
+    room = TITLE_CHARS - sum(len(mark) + 1 for mark in marks)
+    return " ".join([*marks, clip(title, room)])
+
+
 def task_line(graph: Graph, task: Task) -> str:
     parts = [task.id, task.status, rating(task)]
     if graph.is_blocked(task):
         blockers = graph.blockers(task)
         more = f",+{len(blockers) - 2}" if len(blockers) > 2 else ""
         parts.append(f"blocked({','.join(blockers[:2])}{more})")
-    parts.append(clip(task.title, TITLE_CHARS))
+    parts.append(marked_title(basis_mark(task) + claim_mark(graph, task), task.title))
     if task.parent:
         parts.append(f"[{task.parent}]")
     return " ".join(parts)
@@ -86,7 +111,7 @@ def _first_page_quotas(sections: dict[str, list[str]], limit: int) -> dict[str, 
 
 
 def render_next(snapshot: Snapshot, today: dt.date, section: str | None = None,
-                limit: int = DEFAULT_LIMIT, offset: int = 0) -> str:
+                limit: int = DEFAULT_LIMIT, offset: int = 0, me: str | None = None) -> str:
     """Due checks, work in progress and ready tasks by ROI.
 
     Without a section, checks and work in progress get a small quota, and every
@@ -94,7 +119,7 @@ def render_next(snapshot: Snapshot, today: dt.date, section: str | None = None,
     of overdue checks can never push ready tasks out of the answer.
     """
     limit = clamp_limit(limit, offset)
-    graph = Graph(snapshot)
+    graph = Graph(snapshot, me)
     checks = []
     for due in due_checks(snapshot, today):
         state = "today" if due.check.due == today.isoformat() else "overdue"
@@ -108,7 +133,7 @@ def render_next(snapshot: Snapshot, today: dt.date, section: str | None = None,
         extra = f" roi{number(task.roi)}" if task.roi is not None else ""
         unblocks = graph.unblocks(task)
         extra += f" unblocks{unblocks}" if unblocks else ""
-        line = f"{task.id} {rating(task)}{extra} {clip(task.title, TITLE_CHARS)}"
+        line = f"{task.id} {rating(task)}{extra} {marked_title(claim_mark(graph, task), task.title)}"
         ready.append(line + (f" [{task.parent}]" if task.parent else ""))
     sections = {"checks": checks, "in_progress": working, "ready": ready}
     headings = {"checks": "checks due", "in_progress": "in progress", "ready": "ready"}
@@ -128,6 +153,8 @@ def render_next(snapshot: Snapshot, today: dt.date, section: str | None = None,
         shown = lines[start : start + quotas[name]]
         out.append(f"{headings[name]} ({len(lines)}):")
         out.extend(shown)
+        if not shown and start:
+            out.append(f"(nothing at offset {start}, total {len(lines)})")
         rest = len(lines) - start - len(shown)
         if rest > 0:
             out.append(f"(+{rest}: next section={name} offset={start + len(shown)})")
@@ -151,9 +178,9 @@ def _search_score(record, words: list[str], query: str) -> int | None:
 
 
 def render_search(snapshot: Snapshot, query: str = "", status: str | None = None, parent: str | None = None,
-                  limit: int = DEFAULT_LIMIT, offset: int = 0) -> str:
+                  limit: int = DEFAULT_LIMIT, offset: int = 0, me: str | None = None) -> str:
     limit = clamp_limit(limit, offset)
-    graph = Graph(snapshot)
+    graph = Graph(snapshot, me)
     words = similar.normalize(query).split()
     records: list = list(snapshot.tasks.values())
     if not status and not parent:
@@ -182,7 +209,7 @@ def render_search(snapshot: Snapshot, query: str = "", status: str | None = None
     return "\n".join(out)
 
 
-def render_get(snapshot: Snapshot, record_id: str, body_offset: int = 0) -> str:
+def render_get(snapshot: Snapshot, record_id: str, body_offset: int = 0, me: str | None = None) -> str:
     if body_offset < 0:
         raise PlanmapError("body_offset must be >= 0")
     key = record_id.casefold()
@@ -196,7 +223,7 @@ def render_get(snapshot: Snapshot, record_id: str, body_offset: int = 0) -> str:
     is_task = isinstance(record, Task)
     fields = (
         ("id", "title", "status", "parent", "depends_on", "value", "effort", "roi_reason",
-         "created", "closed", "commit")
+         "created", "created_by", "closed", "closed_by", "commit", "basis", "source")
         if is_task else ("id", "title", "date")
     )
     out = []
@@ -212,7 +239,11 @@ def render_get(snapshot: Snapshot, record_id: str, body_offset: int = 0) -> str:
     out.extend(record.extra)
     out.append(f"rev: {record.rev}")
     if is_task:
-        graph = Graph(snapshot)
+        graph = Graph(snapshot, me)
+        claim = graph.claim(record)
+        if claim:
+            who = claim.holder if graph.foreign_claim(record) else f"yours ({claim.holder})"
+            out.append(f"claim: {who} until {claim.until}")
         if graph.is_blocked(record):
             states = []
             for item in graph.blockers(record):
@@ -243,10 +274,10 @@ def render_get(snapshot: Snapshot, record_id: str, body_offset: int = 0) -> str:
 
 
 def render_overview(snapshot: Snapshot, today: dt.date, section: str | None = None,
-                    limit: int = DEFAULT_LIMIT, offset: int = 0) -> str:
+                    limit: int = DEFAULT_LIMIT, offset: int = 0, me: str | None = None) -> str:
     """What is done, open, parked and decided: input for designing new tasks."""
     limit = clamp_limit(limit, offset)
-    graph = Graph(snapshot)
+    graph = Graph(snapshot, me)
     tasks = list(snapshot.tasks.values())
 
     def by(*statuses):
@@ -261,9 +292,12 @@ def render_overview(snapshot: Snapshot, today: dt.date, section: str | None = No
     ]
     sections = {
         "open": [task_line(graph, t) for t in sorted(by(*OPEN_STATUSES), key=graph.priority)],
-        "done": [f"{t.id} {t.closed or '?'} {clip(t.title, TITLE_CHARS)}" for t in recent(by("done"))],
+        "done": [
+            f"{t.id} {t.closed or '?'} {marked_title(basis_mark(t), t.title)}"
+            for t in recent(by("done"))
+        ],
         "deferred": [task_line(graph, t) for t in sorted(by("deferred"), key=graph.priority)],
-        "rejected": [f"{t.id} {clip(t.title, TITLE_CHARS)}" for t in recent(by("rejected"))],
+        "rejected": [f"{t.id} {marked_title(basis_mark(t), t.title)}" for t in recent(by("rejected"))],
         "decisions": [
             decision_line(d)
             for d in sorted(snapshot.decisions.values(), key=lambda d: (d.date, d.id), reverse=True)
@@ -295,16 +329,20 @@ def render_created(record: Task | Decision) -> str:
     return f"created {record.id}"
 
 
-def render_similar(snapshot: Snapshot, matches: list) -> str:
+def render_similar(snapshot: Snapshot, matches: list, me: str | None = None) -> str:
     """The refusal to create a record whose title resembles existing ones."""
-    graph = Graph(snapshot)
+    graph = Graph(snapshot, me)
     lines = [decision_line(m) if isinstance(m, Decision) else task_line(graph, m) for m in matches]
     return "\n".join(["NOT created, similar titles exist:", *lines,
                       "Update one of them, or repeat with force=true if this is different."])
 
 
-def render_updated(snapshot: Snapshot, task: Task, warnings: list[str]) -> str:
-    lines = [f"updated {task_line(Graph(snapshot), task)}", f"rev: {task.rev}"]
+def render_updated(snapshot: Snapshot, task: Task, warnings: list[str], me: str | None = None) -> str:
+    graph = Graph(snapshot, me)
+    lines = [f"updated {task_line(graph, task)}", f"rev: {task.rev}"]
+    claim = graph.claim(task)
+    if claim and not graph.foreign_claim(task):
+        lines.append(f"claim: yours until {claim.until}")
     return "\n".join(lines + [f"warning: {text}" for text in warnings])
 
 
