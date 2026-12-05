@@ -3,7 +3,8 @@
 Rules:
 * a dependency is satisfied only when the task it points to is done;
 * a child inherits the dependencies of all its parents;
-* a parent is finished after its children.
+* a parent is finished after its children;
+* an assumed task, or one claimed by someone else, is not ready.
 """
 
 from __future__ import annotations
@@ -11,15 +12,20 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass
 
-from .model import OPEN_STATUSES, Check, Task
+from . import model
+from .model import OPEN_STATUSES, Check, Claim, Task
 from .store import Snapshot
 
 START, END = 0, 1
 
 
 class Graph:
-    def __init__(self, snapshot: Snapshot):
+    def __init__(self, snapshot: Snapshot, me: str | None = None):
+        """`me` is whoever asks: its own claims do not hide tasks from it."""
         self.tasks = snapshot.tasks
+        self.me = me
+        now = model.utc_now()
+        self.claims = {name: claim for name, claim in snapshot.claims.items() if claim.expires > now}
         self.children: dict[str, list[str]] = {}
         for key, task in self.tasks.items():
             if task.parent:
@@ -71,9 +77,19 @@ class Graph:
         """A deferred or rejected parent that puts this task on hold."""
         return next((a for a in self.ancestors(task) if a.status in ("deferred", "rejected")), None)
 
+    def claim(self, task: Task) -> Claim | None:
+        """The claim in force on the task."""
+        return self.claims.get(task.id)
+
+    def foreign_claim(self, task: Task) -> Claim | None:
+        claim = self.claim(task)
+        return claim if claim and claim.holder != self.me else None
+
     def is_ready(self, task: Task) -> bool:
         return (
             task.status == "approved"
+            and task.basis is None
+            and self.foreign_claim(task) is None
             and not self.blockers(task)
             and not self.has_open_children(task)
             and self.parked_by(task) is None

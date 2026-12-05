@@ -47,8 +47,8 @@ PAGING = {"limit": _int(f"default {query.DEFAULT_LIMIT}, max {query.MAX_LIMIT}")
 STATUS = _str(enum=list(STATUSES))
 CHECK = _object({"due": _str("YYYY-MM-DD"), "do": _str(), "expect": _str()}, ("due", "do"))
 TASK_FIELDS = {
-    "parent": _str("id of the task this is part of"),
-    "value": _int("benefit to app or user, 1-5"),
+    "parent": _str("id of the containing task"),
+    "value": _int("user or app benefit, 1-5"),
     "effort": _str(enum=list(EFFORTS)),
     "roi_reason": _str("one line"),
 }
@@ -56,7 +56,7 @@ TASK_FIELDS = {
 TOOLS = [
     {
         "name": "next",
-        "description": "What to do now: due post-deploy checks, tasks in progress, then ready tasks by ROI.",
+        "description": "What to do now: due post-deploy checks, tasks in progress, ready tasks by ROI.",
         "inputSchema": _object({"section": _str(enum=["checks", "in_progress", "ready"]), **PAGING}),
     },
     {
@@ -81,7 +81,7 @@ TOOLS = [
             "title": _str(),
             "kind": _str("default task", enum=["task", "decision"]),
             "description": _str("markdown; for a decision: why"),
-            "id": _str("own name such as JS-LIBS; omit to generate"),
+            "id": _str("e.g. JS-LIBS; omit to generate"),
             "status": _str("default idea", enum=list(STATUSES)),
             **TASK_FIELDS,
             "depends_on": _list(_str(), "ids needed first"),
@@ -98,7 +98,7 @@ TOOLS = [
             "title": _str(),
             "append": _str("add to description"),
             "description": _str("replace description; needs rev"),
-            "rev": _str("from get"),
+            "rev": _str("from get; refused if stale"),
             **TASK_FIELDS,
             "effort": _str(enum=[*EFFORTS, ""]),
             "depends_add": _list(_str()),
@@ -106,11 +106,14 @@ TOOLS = [
             "commit": _str("hash that finished it"),
             "add_checks": _list(CHECK),
             "check": _object({"n": _int("check number"), "status": _str(enum=list(CHECK_STATUSES))}, ("n", "status")),
+            "claim": _int("minutes to hold; 0 frees"),
+            "force": {"type": "boolean", "description": "override others' claim"},
+            "confirm": {"type": "boolean", "description": "clear 'assumed'"},
         }, ("id",)),
     },
     {
         "name": "overview",
-        "description": "Summary of done, open, deferred, rejected and decisions, for designing new tasks.",
+        "description": "Done, open, deferred, rejected and decisions, for designing new tasks.",
         "inputSchema": _object({
             "section": _str(enum=["open", "done", "deferred", "rejected", "decisions", "failed_checks"]),
             **PAGING,
@@ -142,25 +145,27 @@ def validate_arguments(value, schema: dict, where: str = "arguments") -> None:
             validate_arguments(item, schema["properties"][name], name)
 
 
-def call_tool(project: Project, name: str, args: dict) -> str:
+def call_tool(project: Project, name: str, args: dict, actor: str | None = None) -> str:
     validate_arguments(args, _SCHEMAS[name])
     args = dict(args)
     if name == "next":
-        return query.render_next(project.load(), ops.today(), **args)
+        return query.render_next(project.load(), ops.today(), me=actor, **args)
     if name == "search":
-        return query.render_search(project.load(), **args)
+        return query.render_search(project.load(), me=actor, **args)
     if name == "get":
-        return query.render_get(project.load(), args.pop("id"), **args)
+        return query.render_get(project.load(), args.pop("id"), me=actor, **args)
     if name == "overview":
-        return query.render_overview(project.load(), ops.today(), **args)
+        return query.render_overview(project.load(), ops.today(), me=actor, **args)
     if name == "add":
-        return ops.add_reply(project, **args)
-    return ops.update_reply(project, args.pop("id"), **args)
+        return ops.add_reply(project, actor=actor, **args)
+    return ops.update_reply(project, args.pop("id"), actor=actor, **args)
 
 
 class Server:
     def __init__(self, start: Path):
         self.start = start
+        self.client_name = None
+        self.actor = None  # fixed at the first tool call, for the life of the process
 
     def handle(self, message) -> dict | None:
         """Return the response, or None for notifications."""
@@ -175,6 +180,8 @@ class Server:
         if not isinstance(params, dict):
             return _error(request_id, -32602, "params must be an object")
         if method == "initialize":
+            client = params.get("clientInfo")
+            self.client_name = client.get("name") if isinstance(client, dict) else None
             asked = params.get("protocolVersion")
             return _result(request_id, {
                 "protocolVersion": asked if asked in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[-1],
@@ -192,7 +199,9 @@ class Server:
                 return _error(request_id, -32602, f"unknown tool: {name}")
             try:
                 # The project is looked up on every call, so 'planmap init' needs no restart.
-                text = call_tool(Project.discover(self.start), name, params.get("arguments") or {})
+                project = Project.discover(self.start)
+                self.actor = self.actor or ops.session_actor(self.client_name)
+                text = call_tool(project, name, params.get("arguments") or {}, self.actor)
                 failed = False
             except PlanmapError as error:
                 text, failed = query.render_error(error), True

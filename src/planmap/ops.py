@@ -3,11 +3,18 @@
 from __future__ import annotations
 
 import datetime as dt
+import os
+import secrets
 
 from . import model, query, similar, store
 from .errors import PlanmapError
 from .graph import Graph
-from .model import CLOSED_STATUSES, STATUSES, Check, Decision, Task
+from .model import ACTOR_MAX, CLOSED_STATUSES, STATUSES, Check, Claim, Decision, Task
+
+CLAIM_MINUTES = 240  # taken by status=in_progress
+CLAIM_MAX_MINUTES = 7 * 24 * 60
+SUFFIX_LENGTH = 4
+ACTOR_VARIABLE = "PLANMAP_ACTOR"
 
 
 class SimilarTitles(PlanmapError):
@@ -18,6 +25,28 @@ class SimilarTitles(PlanmapError):
 
 def today() -> dt.date:
     return dt.date.today()
+
+
+def env_actor() -> str | None:
+    """The declared name of whoever acts. The operating system user name is never used."""
+    return model.clean_actor(os.environ.get(ACTOR_VARIABLE))
+
+
+def session_actor(client_name) -> str:
+    """The name of one MCP server process: declared, or the client name plus a random suffix."""
+    declared = env_actor()
+    if declared:
+        return declared
+    name = model.clean_actor(client_name, ACTOR_MAX - SUFFIX_LENGTH - 1) or "mcp"
+    return f"{name}#{''.join(secrets.choice(store.ID_ALPHABET) for _ in range(SUFFIX_LENGTH))}"
+
+
+def _claim_for(actor: str, minutes: int) -> Claim:
+    return Claim(actor, model.utc_now() + dt.timedelta(minutes=minutes))
+
+
+def _claimed(task_id: str, claim: Claim) -> str:
+    return f"{task_id} is claimed by {claim.holder} until {claim.until}"
 
 
 def _title(value) -> str:
@@ -70,13 +99,13 @@ def _apply_simple_fields(task: Task, fields: dict) -> None:
         task.commit = model.one_line(fields["commit"])
 
 
-def _set_status(task: Task, status: str) -> None:
+def _set_status(task: Task, status: str, actor: str | None) -> None:
     model.check_choice(status, STATUSES, "status")
     task.status = status
-    if status in CLOSED_STATUSES:
-        task.closed = task.closed or today().isoformat()
-    else:
-        task.closed = None
+    if status not in CLOSED_STATUSES:
+        task.closed = task.closed_by = None
+    elif not task.closed:
+        task.closed, task.closed_by = today().isoformat(), actor
 
 
 def _reject_cycle(snapshot, task: Task) -> None:
@@ -98,7 +127,8 @@ def _new_or_given_id(snapshot, given: str | None, prefix: str) -> str:
 
 def add_task(project: store.Project, title: str, *, task_id: str | None = None, status: str = "idea",
              parent: str | None = None, depends_on: list[str] | None = None, description: str = "",
-             checks: list[dict] | None = None, force: bool = False, **fields) -> Task:
+             checks: list[dict] | None = None, force: bool = False, actor: str | None = None,
+             **fields) -> Task:
     title = _title(title)
     with project.lock():
         snapshot = project.load()
@@ -107,8 +137,8 @@ def add_task(project: store.Project, title: str, *, task_id: str | None = None, 
             if matches:
                 raise SimilarTitles(matches)
         task = Task(id=_new_or_given_id(snapshot, task_id, "T"), title=title,
-                    created=today().isoformat(), body=model.clean_body(description))
-        _set_status(task, status)
+                    created=today().isoformat(), created_by=actor, body=model.clean_body(description))
+        _set_status(task, status, actor)
         _apply_simple_fields(task, fields)
         if parent:
             task.parent = _existing(snapshot, parent, "parent")
@@ -116,7 +146,15 @@ def add_task(project: store.Project, title: str, *, task_id: str | None = None, 
         task.checks = [build_check(item) for item in checks or []]
         snapshot.tasks[task.id.casefold()] = task
         _reject_cycle(snapshot, task)
-        project.save(task, create=True)
+        claim = None
+        if status == "in_progress" and actor:
+            # A claim can outlive its file, for instance after a switch of branches.
+            other = Graph(snapshot, actor).foreign_claim(task)
+            if other:
+                raise PlanmapError(f"{_claimed(task.id, other)}; use another id")
+            claim = _claim_for(actor, CLAIM_MINUTES)
+        with project.claiming(task.id, claim):
+            project.save(task, create=True)
     return task
 
 
@@ -141,10 +179,16 @@ def add_decision(project: store.Project, title: str, why: str, *, decision_id: s
 
 
 def update_task(project: store.Project, task_id: str, *, rev: str | None = None,
-                **fields) -> tuple[Task, list[str]]:
-    """Change the named fields only. Returns the task and warnings."""
-    if not fields:
+                actor: str | None = None, claim: int | None = None, force: bool = False,
+                confirm: bool = False, **fields) -> tuple[Task, list[str]]:
+    """Change the named fields only. Returns the task and warnings.
+
+    Someone else's claim guards the status and the claim itself unless `force`.
+    """
+    if not fields and claim is None and not confirm:
         raise PlanmapError("nothing to change")
+    if claim is not None and not 0 <= claim <= CLAIM_MAX_MINUTES:
+        raise PlanmapError(f"claim must be 0 (release) or 1-{CLAIM_MAX_MINUTES} minutes, got {claim}")
     warnings: list[str] = []
     with project.lock():
         snapshot = project.load()
@@ -155,12 +199,30 @@ def update_task(project: store.Project, task_id: str, *, rev: str | None = None,
             _existing(snapshot, task_id, "update")
         before = model.serialize_task(task)
 
+        if "description" in fields and rev != task.rev:
+            raise PlanmapError(
+                f"replacing the description needs the current rev: call get {task.id} again "
+                "(someone may have edited it), or use 'append'"
+            )
+        if rev is not None and rev != task.rev:
+            raise PlanmapError(f"stale rev, nothing changed: {task.id} was edited, call get {task.id} again")
+
+        graph = Graph(snapshot, actor)
+        held, foreign = graph.claim(task), graph.foreign_claim(task)
+        status = None
+        if "status" in fields:
+            status = model.check_choice(fields["status"], STATUSES, "status")
+        takes = status == "in_progress"
+        moves = status is not None and status != task.status
+        touches_claim = claim is not None or takes or moves
+        if foreign and touches_claim and not force:
+            raise PlanmapError(f"{_claimed(task.id, foreign)}; nothing changed, force=true overrides")
+
+        if confirm:
+            if task.basis != "assumed":
+                raise PlanmapError(f"{task.id} is not marked assumed, there is nothing to confirm")
+            task.basis = None
         if "description" in fields:
-            if rev != task.rev:
-                raise PlanmapError(
-                    f"replacing the description needs the current rev: call get {task.id} again "
-                    "(someone may have edited it), or use 'append'"
-                )
             task.body = model.clean_body(fields["description"])
         if fields.get("append"):
             addition = model.clean_body(fields["append"])
@@ -196,20 +258,40 @@ def update_task(project: store.Project, task_id: str, *, rev: str | None = None,
                 raise PlanmapError(f"{task.id} has {len(task.checks)} checks, there is no #{number}")
             task.checks[number - 1].status = model.check_choice(status, model.CHECK_STATUSES, "check status")
 
-        if "status" in fields:
-            new = model.check_choice(fields["status"], STATUSES, "status")
-            if new == "in_progress" and task.status == "in_progress":
-                warnings.append("was already in_progress: another chat may be working on it")
-            if new != task.status:
-                _set_status(task, new)
-                graph = Graph(snapshot)
-                if new in ("in_progress", "done") and graph.blockers(task):
-                    warnings.append(f"still blocked by {', '.join(graph.blockers(task))}")
-                if new == "done" and graph.has_open_children(task):
-                    warnings.append("has unfinished child tasks")
+        if takes and not moves and held is None:
+            warnings.append("was already in_progress: another chat may be working on it")
+        if moves:
+            _set_status(task, status, actor)
+            graph = Graph(snapshot, actor)
+            if status in ("in_progress", "done") and graph.blockers(task):
+                warnings.append(f"still blocked by {', '.join(graph.blockers(task))}")
+            if status == "done" and graph.has_open_children(task):
+                warnings.append("has unfinished child tasks")
 
-        if model.serialize_task(task) != before:
-            project.save(task)
+        if claim:
+            if task.status != "in_progress":
+                raise PlanmapError(f"{task.id} is {task.status}: only a task in_progress can be claimed")
+            if not actor:
+                raise PlanmapError(f"a claim needs a holder: set {ACTOR_VARIABLE}")
+        new_claim = None
+        if actor and (claim or (claim is None and takes)):
+            new_claim = _claim_for(actor, claim or CLAIM_MINUTES)
+            if claim is None and held and not foreign:  # a repeated status never shortens
+                new_claim.expires = max(new_claim.expires, held.expires)
+        release = new_claim is None and (
+            claim == 0 or (moves and task.status != "in_progress") or (takes and foreign is not None)
+        )
+
+        with project.claiming(task.id, new_claim):
+            if model.serialize_task(task) != before:
+                project.save(task)
+        if release and not project.remove_claim(task.id):
+            warnings.append("the claim file could not be removed, run 'planmap validate'")
+        if foreign:
+            if touches_claim:
+                warnings.append(f"claim taken from {foreign.holder}")
+            else:
+                warnings.append(_claimed(task.id, foreign))
     return task, warnings
 
 
@@ -217,7 +299,7 @@ def update_task(project: store.Project, task_id: str, *, rev: str | None = None,
 
 
 def add_reply(project: store.Project, title: str, *, kind: str = "task", force: bool = False,
-              **fields) -> str:
+              actor: str | None = None, **fields) -> str:
     """Create a task or a decision from the fields of one request."""
     record_id = fields.pop("id", None)
     try:
@@ -229,12 +311,12 @@ def add_reply(project: store.Project, title: str, *, kind: str = "task", force: 
                 project, title, fields.get("description", ""), decision_id=record_id, force=force
             )
         else:
-            record = add_task(project, title, task_id=record_id, force=force, **fields)
+            record = add_task(project, title, task_id=record_id, force=force, actor=actor, **fields)
     except SimilarTitles as found:
-        return query.render_similar(project.load(), found.matches)
+        return query.render_similar(project.load(), found.matches, actor)
     return query.render_created(record)
 
 
-def update_reply(project: store.Project, task_id: str, **fields) -> str:
-    task, warnings = update_task(project, task_id, **fields)
-    return query.render_updated(project.load(), task, warnings)
+def update_reply(project: store.Project, task_id: str, *, actor: str | None = None, **fields) -> str:
+    task, warnings = update_task(project, task_id, actor=actor, **fields)
+    return query.render_updated(project.load(), task, warnings, actor)

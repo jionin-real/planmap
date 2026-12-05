@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from .graph import Graph
 from .model import OPEN_STATUSES
-from .store import DIR_NAME, KINDS, Project, Snapshot
+from .store import CLAIMS, DIR_NAME, FORMAT_NAME, KINDS, Project, Snapshot
 
 
 def validate(project: Project) -> tuple[Snapshot, list[str], list[str]]:
@@ -36,8 +36,14 @@ def validate(project: Project) -> tuple[Snapshot, list[str], list[str]]:
                 warnings.append(f"{task.id}: done, but has unfinished child tasks")
 
     errors.extend(f"cycle: {' -> '.join(cycle)}" for cycle in graph.cycles())
+    warnings.extend(
+        f"{p.path}: unreadable claim, counts as free: {p.message}" for p in snapshot.claim_problems)
+    for name in sorted(snapshot.claims):
+        task = snapshot.task(name)
+        if task is None or task.id != name:
+            warnings.append(f"{DIR_NAME}/{CLAIMS}/{name}: claim of a task that does not exist")
 
-    expected = {".gitignore", ".lock", *KINDS.values()}
+    expected = {".gitignore", ".lock", FORMAT_NAME, CLAIMS, *KINDS.values()}
     for path in sorted(project.base.iterdir()):
         if path.name not in expected:
             warnings.append(f"{DIR_NAME}/{path.name}: unexpected entry, planmap ignores it")

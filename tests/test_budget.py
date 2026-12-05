@@ -17,13 +17,16 @@ from planmap.validate import validate  # noqa: E402
 
 class BudgetTest(unittest.TestCase):
     def test_pessimistic_estimate_fits(self):
-        with tempfile.TemporaryDirectory() as temp, tempfile.TemporaryDirectory() as other:
+        with tempfile.TemporaryDirectory() as temp:
             measure.build(Path(temp), 500)
             self.assertEqual(validate(Project(Path(temp)))[1], [])
             typical = measure.measure(Path(temp))
-            extreme = typical[:2] + measure.worst_case(Path(other))
-        for rows in (typical, extreme):
-            self.assertLessEqual(sum(measure.estimate(text)[1] for _, text in rows), measure.BUDGET)
+        self.assertLessEqual(sum(measure.estimate(text)[1] for _, text in typical), measure.BUDGET)
+        variants = measure.worst_totals(typical[:2])
+        self.assertEqual(len(variants), 4)
+        for name, total in variants.items():
+            with self.subTest(worst_case=name):
+                self.assertLessEqual(total, measure.BUDGET)
 
     def test_measurement_is_repeatable(self):
         script = Path(measure.__file__)
