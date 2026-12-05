@@ -63,13 +63,45 @@ Keys `id`, `title` (what was decided), `date`; the body says why.
 - Conflict markers, duplicate keys or invalid values make the file unreadable; it
   is reported and left untouched.
 
-## Planned for format v1 (P-03, not implemented)
+## Planned: format v1 (P-03, not implemented)
 
-Names and exact semantics are fixed by that task, not by this list.
+### Format marker
 
-- a format version marker for the whole `.planmap/`;
-- claim: `claimed_by`, `claimed_until`, valid within one working copy;
-- authorship: `updated_by`, `closed_by` (self-declared);
-- origin of imported records: `source` (file and lines, or commit) and a mark for
-  assumed records that keeps them out of `next` until confirmed;
-- optional `rev` on every change, refused when stale.
+`.planmap/format` holds `1`. A missing file means 1. A higher number: every
+command refuses and asks to upgrade planmap.
+
+### New task keys
+
+Written only when not empty, so existing files stay unchanged.
+
+| Key | Value |
+|---|---|
+| `created_by`, `closed_by` | actor name, single line, self-declared |
+| `basis` | `assumed` |
+| `source` | list of `path:line`, `path:first-last` or `commit:<hash>` |
+
+An `assumed` task is left out of the ready list until `update confirm=true`
+removes the mark. Checking that a source exists belongs to P-07.
+
+There is no `updated_by`: it would turn concurrent edits of different fields
+into merge conflicts. Git history says who changed what.
+
+### Claims
+
+`.planmap/claims/<id>`, ignored by git, valid within one working copy: holder
+and expiry time. An expired claim counts as free.
+
+- `status=in_progress` takes the claim for 4 hours;
+- `claim=<minutes>` renews it, `claim=0` releases it;
+- leaving `in_progress` releases it;
+- taking another holder's claim or changing the status of a claimed task is
+  refused without `force`; other fields may change, with a warning.
+
+### Actor
+
+`PLANMAP_ACTOR`, otherwise the MCP client name plus 4 random characters per
+server process. Never the operating system user name. Not a tool argument.
+
+### Revision
+
+`rev` is accepted with any change; a stale one is refused.

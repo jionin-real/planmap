@@ -52,8 +52,12 @@ Russian words remain only as recognized input (importer, similar).
 - MCP versions 2024-11-05 to 2025-11-25 (with `initialize`). The 2026-07-28
   revision removes that handshake; clients that speak only it cannot connect. P-06.
 - Project root: nearest `.planmap/` from the working directory up to the repository
-  root, or `planmap mcp --root`. Planned order (P-06): `--root`, `PLANMAP_ROOT`,
-  `CLAUDE_PROJECT_DIR`, working directory.
+  root, or `planmap mcp --root`. Planned order (P-06): `--root`,
+  `CLAUDE_PROJECT_DIR`, working directory. No `PLANMAP_ROOT`: a variable set in a
+  shell profile would point agents of every project at one plan.
+- Isolation gaps today (P-14): a server started outside any project still lists
+  its tools; `init` accepts the home directory, and every folder under it that is
+  not a repository then sees that plan.
 
 ## Testing
 
