@@ -63,7 +63,8 @@ def build_parser() -> argparse.ArgumentParser:
     check.set_defaults(run=cmd_validate)
 
     serve = commands.add_parser("mcp", help="run the MCP server (stdio)")
-    serve.add_argument("--root", default=".", help="where to look for the project (default: current directory)")
+    serve.add_argument("--root", default=".", help="where to look for the project (default: current directory); "
+                       "served only if the current directory is inside that project")
     serve.set_defaults(run=cmd_mcp)
     return parser
 
