@@ -14,6 +14,7 @@
 | `query.py` | all text answers of the tools, paging |
 | `similar.py` | similar-title detection (used by ops, query, importer) |
 | `importer.py` | parse input, plan, write, reconcile, report, the whole import run |
+| `sources.py` | where an imported record comes from: parse references, read the named files, check lines and commits |
 | `validate.py` | consistency of files and graph, its report |
 | `osfiles.py` | what differs between systems: links and junctions, opening, replacing, locking |
 | `errors.py` | error types |
@@ -47,7 +48,10 @@ Russian words remain only as recognized input (importer, similar).
 ## Security
 
 - Paths come only from validated ids. Symbolic links inside `.planmap/` are not followed.
-- `import` additionally reads the files the user names.
+- `import` additionally reads the files the user names (the imported one and every
+  `--source`), never a path only mentioned in them. It looks commits up with the
+  local `git rev-parse`: no shell, no `GIT_*` from the environment, no network, and
+  git only from absolute folders of `PATH`. Wrong input is found before any write.
 - Descriptions leave only through `get`, framed as stored data.
 - The tool never edits the configuration of any agent.
 

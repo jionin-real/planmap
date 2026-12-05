@@ -83,19 +83,24 @@ is set and kept while the task moves between `done` and `rejected`. `import` set
 `created_by` from `PLANMAP_ACTOR` and leaves `closed_by` empty.
 
 `source`: the path is relative and has no `..` part; line numbers start at 1 and
-`first` <= `last`; a hash is 4 to 64 hexadecimal digits. Only the form is checked,
-not that the target exists. planmap writes `source` as a block list; an inline list
-is read too. The `source:` field of the import format is unrelated (line numbers of
-the original plan, not stored).
+`first` <= `last`; a hash is 4 to 64 hexadecimal digits. Reading a task file
+checks only the form; `import` also checks that the target exists and stores only
+the references that passed (rules in README.md). planmap writes `source` as a
+block list; an inline list is read too. The import format uses the same notation,
+plus bare line numbers when exactly one `--source` is named.
 
 An `assumed` task is left out of the ready list and marked in `search`, `get` and
 `overview`. `update confirm=true` removes `basis` and keeps `source`; on a task
 without the mark it is refused. Dependencies and cycles treat it like any other.
-No tool argument sets `basis` or `source`.
+No tool argument sets `basis` or `source`. `import` sets `basis: assumed` on a task
+from the intermediate format unless it names at least one source and every one is
+verified.
 
 ## Decision
 
-Keys `id`, `title` (what was decided), `date`; the body says why.
+Keys `id`, `title` (what was decided), `date`; optional `source` in the same form
+as a task's, written only when not empty; the body says why. A `source` of another
+form makes the file unreadable. Decisions have no `basis`.
 
 ## Reading rules
 
