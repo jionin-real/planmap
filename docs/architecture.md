@@ -6,11 +6,11 @@
 
 | Module | Responsibility |
 |---|---|
-| `model.py` | Task, Decision, Check; field validation; file mapping |
+| `model.py` | Task, Decision, Check, Claim; field and actor-name validation; file mapping |
 | `frontmatter.py` | the YAML subset: parse and encode |
-| `store.py` | find and create the project, read and write files, lock, ids |
-| `graph.py` | blockers, readiness, cycles, ordering, due checks |
-| `ops.py` | changes: add task, add decision, update; replies to a change |
+| `store.py` | find and create the project, format marker, read and write files and claims, lock, ids |
+| `graph.py` | blockers, readiness (including assumed and others' claims), cycles, ordering, due checks |
+| `ops.py` | changes: add task, add decision, update; actor and claim rules; replies to a change |
 | `query.py` | all text answers of the tools, paging |
 | `similar.py` | similar-title detection (used by ops, query, importer) |
 | `importer.py` | parse input, plan, write, reconcile, report, the whole import run |
@@ -35,6 +35,9 @@ Russian words remain only as recognized input (importer, similar).
 - Writes are atomic (temporary file, then rename or hard link); new records never overwrite.
 - A file that cannot be parsed is reported and never rewritten.
 - Unknown frontmatter keys survive a rewrite.
+- A project with a newer or unreadable format marker is refused before anything is read or written.
+- A claim and its task are written together: a failure of either leaves both as before.
+- Claims are local state: ignored by git, never part of a task file.
 - Cycle model: each task has a start and an end event; children inherit the
   parent's dependencies; a parent ends after its children.
 
