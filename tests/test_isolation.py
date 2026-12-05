@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests.helpers import SRC, WINDOWS, directory_link, home_environment, ignores_case
+from tests.helpers import SRC, WINDOWS, directory_link, home_environment, ignores_case, modern
 
 from planmap import server, store
 from planmap.cli import main
@@ -106,7 +106,17 @@ class Process:
         self.case.assertNotIn("instructions", self.result(*INITIALIZE))
         self.case.assertEqual(self.tools(), [])
         self.case.assertEqual(sorted(CALLS), sorted(NAMES))
-        return [self.call(name, ok=False, **arguments) for name, arguments in CALLS.items()]
+        refusals = [self.call(name, ok=False, **arguments) for name, arguments in CALLS.items()]
+        self.assert_outside_modern(refusals)
+        return refusals
+
+    def assert_outside_modern(self, refusals):
+        """The same in revision 2026-07-28, refusal for refusal."""
+        self.case.assertNotIn("instructions", self.result("server/discover", modern()))
+        self.case.assertEqual(self.result("tools/list", modern())["tools"], [])
+        for (name, arguments), refusal in zip(CALLS.items(), refusals):
+            result = self.result("tools/call", modern(name=name, arguments=arguments))
+            self.case.assertEqual((result["isError"], result["content"][0]["text"]), (True, refusal))
 
     def close(self):
         self.pipe.stdin.close()
@@ -214,6 +224,31 @@ class OutsideTest(Isolated):
         for text in process.assert_outside():
             self.assertIn("planmap init", text)
         self.assertEqual(tree(self.base), before)
+
+    def test_revision_2026_07_28_alone_outside_a_project(self):
+        empty = self.folder("empty")
+        self.plant(self.folder("neighbour"), "OTHER")
+        before = tree(self.base)
+        process = self.serve(empty)
+        reply = process.result("server/discover", modern())
+        self.assertNotIn("instructions", reply)
+        self.assertEqual(process.result("tools/list", modern())["tools"], [])
+        for name, arguments in CALLS.items():
+            result = process.result("tools/call", modern(name=name, arguments=arguments))
+            self.assertTrue(result["isError"], result)
+            self.assertIn("planmap init", result["content"][0]["text"])
+        self.assertEqual(tree(self.base), before)
+
+    def test_one_project_across_both_revisions(self):
+        outer = self.plant(self.folder("outer"), "OUT")
+        inner = self.plant(self.folder("outer/inner"), "A", "Внутренняя")
+        process = self.serve(inner)
+        self.assertEqual(process.result("tools/list", modern())["tools"], server.TOOLS)
+        os.rename(inner / ".planmap", inner / "kept")
+        before = tree(outer)
+        for text in process.assert_outside():
+            self.assertIn("does not switch projects", text)
+        self.assertEqual(tree(outer), before)
 
     def test_init_is_picked_up_without_restart(self):
         project = self.folder("app")

@@ -18,6 +18,18 @@ WINDOWS = sys.platform == "win32"
 ROOT_USER = getattr(os, "geteuid", lambda: None)() == 0
 
 
+MODERN = "2026-07-28"
+
+
+def modern(client="tester", version=MODERN, **params):
+    """Request parameters as revision 2026-07-28 shapes them; client=None leaves the name out."""
+    meta = {"io.modelcontextprotocol/protocolVersion": version,
+            "io.modelcontextprotocol/clientCapabilities": {}}
+    if client is not None:
+        meta["io.modelcontextprotocol/clientInfo"] = {"name": client, "version": "1"}
+    return {"_meta": meta, **params}
+
+
 def home_environment(path):
     """The variables that name the home directory: HOME, and USERPROFILE on Windows."""
     return {"HOME": str(path), "USERPROFILE": str(path)}
