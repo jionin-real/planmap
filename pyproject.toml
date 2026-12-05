@@ -1,0 +1,14 @@
+[build-system]
+requires = ["uv_build>=0.8,<1"]
+build-backend = "uv_build"
+
+[project]
+name = "planmap"
+version = "0.1.0"
+description = "MCP server that keeps a development plan in text files inside a repository"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+planmap = "planmap.cli:main"

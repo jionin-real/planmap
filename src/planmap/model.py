@@ -1,0 +1,271 @@
+"""Tasks and decisions, and their mapping to files."""
+
+from __future__ import annotations
+
+import datetime as dt
+import re
+from dataclasses import dataclass, field
+
+from . import frontmatter as fm
+from .errors import ParseError, PlanmapError
+
+STATUSES = ("idea", "approved", "in_progress", "done", "deferred", "rejected")
+OPEN_STATUSES = ("idea", "approved", "in_progress")
+CLOSED_STATUSES = ("done", "rejected")
+EFFORTS = {"S": 1, "M": 2, "L": 4}
+VALUE_MIN, VALUE_MAX = 1, 5
+CHECK_STATUSES = ("pending", "passed", "failed")
+
+ID_PATTERN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,62}[A-Za-z0-9_])?$")
+
+TASK_KEYS = (
+    "id", "title", "status", "parent", "depends_on", "value", "effort",
+    "roi_reason", "created", "closed", "commit", "checks",
+)
+DECISION_KEYS = ("id", "title", "date")
+
+
+def check_id(value: str) -> str:
+    if not isinstance(value, str) or not ID_PATTERN.match(value) or ".." in value:
+        raise PlanmapError(
+            f"invalid id {value!r}: use latin letters, digits, '-', '_', '.', up to 64 characters"
+        )
+    return value
+
+
+def one_line(value: str | None) -> str | None:
+    """Collapse whitespace and drop control characters from a single-line field."""
+    if value is None:
+        return None
+    value = " ".join(value.split())
+    value = "".join(ch for ch in value if ch.isprintable())
+    return value or None
+
+
+def clean_body(value: str | None) -> str:
+    if not value:
+        return ""
+    value = value.replace("\r\n", "\n").replace("\r", "\n")
+    value = "".join(ch for ch in value if ch in "\n\t" or ch.isprintable() or ch in "‍ ")
+    body = value.strip("\n").rstrip()
+    if fm.has_conflict_markers(body.split("\n")):
+        raise PlanmapError("description contains git conflict markers")
+    return body
+
+
+def check_date(value: str, name: str) -> str:
+    try:
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+            raise ValueError
+        dt.date.fromisoformat(value)
+    except (TypeError, ValueError):
+        raise PlanmapError(f"{name} must be a date YYYY-MM-DD, got {value!r}") from None
+    return value
+
+
+def check_choice(value, choices, name: str):
+    if value not in choices:
+        raise PlanmapError(f"{name} must be one of {', '.join(choices)}; got {value!r}")
+    return value
+
+
+def check_value(value) -> int:
+    if isinstance(value, str) and value.strip().isdigit():
+        value = int(value)
+    if isinstance(value, bool) or not isinstance(value, int) or not VALUE_MIN <= value <= VALUE_MAX:
+        raise PlanmapError(f"value must be an integer {VALUE_MIN}-{VALUE_MAX}, got {value!r}")
+    return value
+
+
+@dataclass
+class Check:
+    due: str
+    do: str
+    expect: str | None = None
+    status: str = "pending"
+    extra: list[tuple[str, str]] = field(default_factory=list)
+
+
+@dataclass
+class Task:
+    id: str
+    title: str
+    status: str = "idea"
+    parent: str | None = None
+    depends_on: list[str] = field(default_factory=list)
+    value: int | None = None
+    effort: str | None = None
+    roi_reason: str | None = None
+    created: str | None = None
+    closed: str | None = None
+    commit: str | None = None
+    checks: list[Check] = field(default_factory=list)
+    body: str = ""
+    extra: list[str] = field(default_factory=list)
+    rev: str = ""
+
+    @property
+    def roi(self) -> float | None:
+        if self.value is None or self.effort is None:
+            return None
+        return self.value / EFFORTS[self.effort]
+
+
+@dataclass
+class Decision:
+    id: str
+    title: str
+    date: str
+    body: str = ""
+    extra: list[str] = field(default_factory=list)
+    rev: str = ""
+
+
+def _read_entries(text: str, known: tuple[str, ...]):
+    lines, body = fm.split_document(text)
+    values: dict[str, tuple[str, list[str]]] = {}
+    extra: list[str] = []
+    for key, inline, block in fm.group_entries(lines):
+        if key is None:
+            extra.append(inline)
+            extra.extend(block)
+        elif key in known:
+            if key in values:
+                raise ParseError(f"duplicate key '{key}'")
+            values[key] = (inline, block)
+        else:
+            extra.append(f"{key}: {inline}" if inline else f"{key}:")
+            extra.extend(block)
+    while extra and not extra[-1].strip():
+        extra.pop()
+    return values, extra, body
+
+
+def _scalar(values, key: str) -> str | None:
+    if key not in values:
+        return None
+    inline, block = values[key]
+    if any(line.strip() and not line.strip().startswith("#") for line in block):
+        raise ParseError(f"'{key}' must be written on one line")
+    return fm.decode_scalar(inline)
+
+
+def _required(values, key: str) -> str:
+    value = _scalar(values, key)
+    if value is None:
+        raise ParseError(f"missing '{key}'")
+    return value
+
+
+def parse_task(text: str) -> Task:
+    values, extra, body = _read_entries(text, TASK_KEYS)
+    try:
+        task = Task(
+            id=check_id(_required(values, "id")),
+            title=_required(values, "title"),
+            status=check_choice(_required(values, "status"), STATUSES, "status"),
+            body=body,
+            extra=extra,
+        )
+        parent = _scalar(values, "parent")
+        task.parent = check_id(parent) if parent else None
+        if "depends_on" in values:
+            task.depends_on = [check_id(item) for item in fm.decode_list(*values["depends_on"])]
+        value = _scalar(values, "value")
+        task.value = check_value(value) if value is not None else None
+        effort = _scalar(values, "effort")
+        task.effort = check_choice(effort, tuple(EFFORTS), "effort") if effort else None
+        task.roi_reason = _scalar(values, "roi_reason")
+        for key in ("created", "closed"):
+            date = _scalar(values, key)
+            setattr(task, key, check_date(date, key) if date else None)
+        task.commit = _scalar(values, "commit")
+        if "checks" in values:
+            task.checks = [_parse_check(pairs) for pairs in fm.decode_maps(*values["checks"])]
+    except ParseError:
+        raise
+    except PlanmapError as error:
+        raise ParseError(str(error)) from None
+    return task
+
+
+def _parse_check(pairs: list[tuple[str, str]]) -> Check:
+    known: dict[str, str | None] = {}
+    extra = []
+    for key, raw in pairs:
+        if key in ("due", "do", "expect", "status"):
+            known[key] = fm.decode_scalar(raw)
+        else:
+            extra.append((key, raw))
+    if not known.get("due") or not known.get("do"):
+        raise ParseError("every check needs 'due' and 'do'")
+    return Check(
+        due=check_date(known["due"], "check due"),
+        do=known["do"],
+        expect=known.get("expect"),
+        status=check_choice(known.get("status") or "pending", CHECK_STATUSES, "check status"),
+        extra=extra,
+    )
+
+
+def serialize_task(task: Task) -> str:
+    enc = fm.encode_scalar
+    lines = [
+        "---",
+        f"id: {enc(task.id)}",
+        f"title: {enc(task.title)}",
+        f"status: {task.status}",
+        f"parent: {enc(task.parent)}",
+        f"depends_on: [{', '.join(enc(item) for item in task.depends_on)}]",
+        f"value: {'' if task.value is None else task.value}",
+        f"effort: {task.effort or ''}",
+        f"roi_reason: {enc(task.roi_reason)}",
+        f"created: {task.created or ''}",
+        f"closed: {task.closed or ''}",
+        f"commit: {enc(task.commit)}",
+    ]
+    if task.checks:
+        lines.append("checks:")
+        for check in task.checks:
+            lines.append(f"  - due: {check.due}")
+            lines.append(f"    do: {enc(check.do)}")
+            lines.append(f"    expect: {enc(check.expect)}")
+            lines.append(f"    status: {check.status}")
+            lines.extend(f"    {key}: {raw}" for key, raw in check.extra)
+    else:
+        lines.append("checks: []")
+    return _assemble(lines, task.extra, task.body)
+
+
+def parse_decision(text: str) -> Decision:
+    values, extra, body = _read_entries(text, DECISION_KEYS)
+    try:
+        return Decision(
+            id=check_id(_required(values, "id")),
+            title=_required(values, "title"),
+            date=check_date(_required(values, "date"), "date"),
+            body=body,
+            extra=extra,
+        )
+    except ParseError:
+        raise
+    except PlanmapError as error:
+        raise ParseError(str(error)) from None
+
+
+def serialize_decision(decision: Decision) -> str:
+    lines = [
+        "---",
+        f"id: {fm.encode_scalar(decision.id)}",
+        f"title: {fm.encode_scalar(decision.title)}",
+        f"date: {decision.date}",
+    ]
+    return _assemble(lines, decision.extra, decision.body)
+
+
+def _assemble(lines: list[str], extra: list[str], body: str) -> str:
+    # Trailing spaces after "key:" are noise in diffs.
+    lines = [line.rstrip() for line in lines] + extra + ["---"]
+    if body:
+        lines.append(body)
+    return "\n".join(lines) + "\n"
