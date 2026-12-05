@@ -91,7 +91,7 @@ TOOLS = [
     },
     {
         "name": "update",
-        "description": "Change a task; only passed fields change. Empty string clears parent, effort, roi_reason, commit.",
+        "description": "Change a task; only passed fields change. Clear: \"\" for parent, effort, roi_reason, commit; 0 for value.",
         "inputSchema": _object({
             "id": _str(),
             "status": STATUS,
@@ -100,6 +100,7 @@ TOOLS = [
             "description": _str("replace description; needs rev"),
             "rev": _str("from get"),
             **TASK_FIELDS,
+            "effort": _str(enum=[*EFFORTS, ""]),
             "depends_add": _list(_str()),
             "depends_remove": _list(_str()),
             "commit": _str("hash that finished it"),
@@ -125,7 +126,8 @@ def validate_arguments(value, schema: dict, where: str = "arguments") -> None:
     if not isinstance(value, expected) or (kind == "integer" and isinstance(value, bool)):
         raise PlanmapError(f"{where} must be {kind}")
     if "enum" in schema and value not in schema["enum"]:
-        raise PlanmapError(f"{where} must be one of {', '.join(schema['enum'])}")
+        allowed = ", ".join(item or '""' for item in schema["enum"])
+        raise PlanmapError(f"{where} must be one of {allowed}")
     if kind == "array":
         for index, item in enumerate(value):
             validate_arguments(item, schema["items"], f"{where}[{index}]")
