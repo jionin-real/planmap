@@ -1,0 +1,50 @@
+"""Consistency check of everything in .planmap/."""
+
+from __future__ import annotations
+
+from .graph import Graph
+from .model import OPEN_STATUSES
+from .store import DIR_NAME, KINDS, Project, Snapshot
+
+
+def validate(project: Project) -> tuple[Snapshot, list[str], list[str]]:
+    """Return (snapshot, errors, warnings)."""
+    snapshot = project.load()
+    errors = [f"{p.path}: {p.message}" for p in snapshot.problems]
+    warnings: list[str] = []
+    graph = Graph(snapshot)
+
+    for key, task in sorted(snapshot.tasks.items()):
+        refs = [("depends_on", item) for item in task.depends_on]
+        if task.parent:
+            refs.append(("parent", task.parent))
+        for role, item in refs:
+            if item.casefold() not in snapshot.tasks:
+                where = "unreadable file" if item.casefold() in snapshot.names else "no such task"
+                errors.append(f"{task.id}: {role} {item}: {where}")
+            elif role == "depends_on" and task.status in OPEN_STATUSES:
+                if snapshot.tasks[item.casefold()].status == "rejected":
+                    warnings.append(f"{task.id}: waits for rejected {item}, it will never become ready")
+        if len({d.casefold() for d in task.depends_on}) != len(task.depends_on):
+            warnings.append(f"{task.id}: a dependency is listed twice")
+        if task.closed and task.status in OPEN_STATUSES:
+            warnings.append(f"{task.id}: has a closed date but status is {task.status}")
+        if task.status == "done":
+            if graph.blockers(task):
+                warnings.append(f"{task.id}: done, but waits for {', '.join(graph.blockers(task))}")
+            if graph.has_open_children(task):
+                warnings.append(f"{task.id}: done, but has unfinished child tasks")
+
+    errors.extend(f"cycle: {' -> '.join(cycle)}" for cycle in graph.cycles())
+
+    expected = {".gitignore", ".lock", *KINDS.values()}
+    for path in sorted(project.base.iterdir()):
+        if path.name not in expected:
+            warnings.append(f"{DIR_NAME}/{path.name}: unexpected entry, planmap ignores it")
+    for sub in KINDS.values():
+        directory = project.base / sub
+        if directory.is_dir() and not directory.is_symlink():
+            for path in sorted(directory.iterdir()):
+                if path.suffix != ".md" and path.name != ".gitkeep":
+                    warnings.append(f"{project.relative(path)}: unexpected file, planmap ignores it")
+    return snapshot, errors, warnings

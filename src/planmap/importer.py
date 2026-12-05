@@ -1,0 +1,646 @@
+"""Import a plan from markdown.
+
+Two inputs are understood: the intermediate format (first line
+'<!-- planmap-import v1 -->') and plain markdown tables and lists. Free text is
+not interpreted. Every non-blank line either ends up in a record or is reported.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+from . import model, similar, store
+from .errors import PlanmapError
+from .graph import Graph
+from .model import CHECK_STATUSES, CLOSED_STATUSES, EFFORTS, STATUSES, Check, Decision, Task
+from .ops import today
+
+MARKER = "<!-- planmap-import v1 -->"
+HEADING = re.compile(r"^##[ \t]+(task|decision)[ \t]*:[ \t]*(.*)$", re.IGNORECASE)
+FIELD = re.compile(r"^([\w-]+)[ \t]*:(?!//)[ \t]*(.*)$")
+TASK_FIELDS = {"status", "parent", "depends_on", "value", "effort", "roi_reason",
+               "created", "closed", "commit", "check", "source"}
+DECISION_FIELDS = {"date", "source"}
+FENCE = re.compile(r"^[ \t]*(```|~~~)")
+LIST_ITEM = re.compile(r"^([ \t]*)(?:[-*+]|\d{1,4}[.)])[ \t]+(.*)$")
+CHECKBOX = re.compile(r"^\[(.)\][ \t]+(.*)$")
+# An id is only taken from a list item when it is clearly marked as one.
+ITEM_ID = re.compile(
+    r"^(?:\[(?P<a>[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+)\]"
+    r"|\*\*(?P<b>[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+):?\*\*:?"
+    r"|(?P<c>[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+)(?::|[ \t]+[—–-](?=[ \t])))"
+    r"[ \t]*(?:[—–-][ \t]+)?(?P<title>.+)$"
+)
+DEFAULT_ID_PATTERN = r"\b[A-Z][A-Z0-9]{0,9}-\d+\b"
+COLUMNS = {
+    "title": ("title", "task", "name", "название", "задача", "заголовок"),
+    "id": ("id", "ид", "код", "key"),
+    "status": ("status", "статус"),
+    "value": ("value", "польза", "ценность"),
+    "effort": ("effort", "size", "размер", "трудоёмкость", "трудоемкость"),
+    "roi_reason": ("roi_reason", "обоснование"),
+    "depends_on": ("depends_on", "depends", "зависит от", "зависит", "зависимости"),
+    "parent": ("parent", "родитель"),
+    "description": ("description", "описание"),
+    "created": ("created", "создана", "создано"),
+    "closed": ("closed", "закрыта", "закрыто"),
+    "commit": ("commit", "коммит"),
+}
+STATUS_WORDS = {
+    **{status: status for status in STATUSES},
+    "in progress": "in_progress", "in-progress": "in_progress",
+    "идея": "idea", "одобрено": "approved", "одобрена": "approved",
+    "в работе": "in_progress", "готово": "done", "сделано": "done",
+    "отложено": "deferred", "отложена": "deferred", "отклонено": "rejected", "отклонена": "rejected",
+}
+
+
+@dataclass
+class Entry:
+    line: int
+    kind: str  # "task" or "decision"
+    title: str
+    given_id: str | None = None
+    alias: str | None = None  # "@name" in the intermediate format
+    fields: dict = field(default_factory=dict)
+    checks: list = field(default_factory=list)
+    body: list[str] = field(default_factory=list)
+    parent_entry: "Entry | None" = None  # from list nesting
+    source: list[tuple[int, int]] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
+    skip: str | None = None
+    record: Task | Decision | None = None
+
+    @property
+    def label(self) -> str:
+        return self.given_id or self.alias or "(new)"
+
+
+@dataclass
+class Parsed:
+    format: str
+    entries: list[Entry] = field(default_factory=list)
+    unrecognized: list[tuple[int, str]] = field(default_factory=list)
+    notes: list[tuple[int, str]] = field(default_factory=list)  # kept, but worth a look
+
+
+def parse(text: str, default_status: str = "idea") -> Parsed:
+    lines = text.removeprefix("﻿").replace("\r\n", "\n").split("\n")
+    first = next((line.strip() for line in lines if line.strip()), "")
+    if first == MARKER:
+        return _parse_intermediate(lines, default_status)
+    return _parse_plain(lines, default_status)
+
+
+# intermediate format
+
+def _parse_intermediate(lines: list[str], default_status: str) -> Parsed:
+    parsed = Parsed("intermediate v1")
+    entry: Entry | None = None
+    in_header = loose = in_fence = False
+    for number, line in enumerate(lines, 1):
+        match = None if in_fence else HEADING.match(line)
+        if FENCE.match(line):
+            in_fence = not in_fence
+            fence_line = number
+        if match:
+            entry = _intermediate_heading(match, number, parsed)
+            in_header, loose = entry is not None, False
+            if entry and entry.kind == "task":
+                entry.fields["status"] = default_status
+            continue
+        if line.strip() == MARKER:
+            continue
+        if entry is None:
+            if line.strip() and not re.fullmatch(r"<!--.*-->", line.strip()):
+                parsed.unrecognized.append((number, line))
+            continue
+        known = TASK_FIELDS if entry.kind == "task" else DECISION_FIELDS
+        pair = FIELD.match(line)
+        if in_header:
+            if not line.strip():
+                in_header = False
+                continue
+            if pair and pair.group(1) in known:
+                _intermediate_field(entry, pair.group(1), pair.group(2).strip(), number)
+                continue
+            parsed.notes.append((number, f"not a known field, kept in the description: {line.strip()}"))
+            if not pair:  # ordinary text without the blank line before it
+                in_header, loose = False, True
+        elif loose:
+            if not line.strip():
+                loose = False
+            elif pair and pair.group(1) in known:
+                entry.errors.append(
+                    f"line {number}: field '{pair.group(1)}' follows ordinary text; "
+                    "separate the description with a blank line")
+        elif line.startswith("## ") and not in_fence:
+            parsed.notes.append((number, f"heading is part of the previous description: {line.strip()}"))
+        entry.body.append(line)
+    if in_fence:
+        message = f"line {fence_line}: code block is never closed, later records may be inside it"
+        if entry:
+            entry.errors.append(message)
+        else:
+            parsed.unrecognized.append((fence_line, message))
+    return parsed
+
+
+def _intermediate_heading(match, number: int, parsed: Parsed) -> Entry | None:
+    kind, rest = match.group(1).lower(), match.group(2)
+    ref, bar, title = rest.partition("|")
+    ref, title = ref.strip(), model.one_line(title)
+    if not bar or not ref or not title:
+        parsed.unrecognized.append((number, f"{match.group(0)}   <- expected '## {kind}: ID | Title'"))
+        return None
+    entry = Entry(number, kind, title)
+    if ref.startswith("@"):
+        entry.alias = ref
+        if not model.ID_PATTERN.match(ref[1:]):
+            entry.errors.append(f"bad temporary name {ref!r}")
+    elif ref.lower() != "new":
+        entry.given_id = ref
+        try:
+            model.check_id(ref)
+        except PlanmapError as error:
+            entry.errors.append(str(error))
+    parsed.entries.append(entry)
+    return entry
+
+
+def _intermediate_field(entry: Entry, name: str, value: str, number: int) -> None:
+    if name == "check":
+        parts = [part.strip() for part in value.split("|")]
+        if len(parts) < 2 or len(parts) > 4:
+            entry.errors.append(f"line {number}: check must be 'date | do | expect | status'")
+            return
+        parts += [""] * (4 - len(parts))
+        entry.checks.append((number, parts))
+    elif name == "source":
+        for part in filter(None, (p.strip() for p in value.split(","))):
+            span = re.fullmatch(r"(\d+)(?:[ \t]*-[ \t]*(\d+))?", part)
+            if span:
+                entry.source.append((int(span.group(1)), int(span.group(2) or span.group(1))))
+            else:
+                entry.errors.append(f"line {number}: source must be line numbers like 12, 15-18")
+    elif value:
+        if name != "status" and name in entry.fields:
+            entry.errors.append(f"line {number}: '{name}' given twice")
+        entry.fields[name] = value
+
+
+# plain tables and lists
+
+def _parse_plain(lines: list[str], default_status: str) -> Parsed:
+    parsed = Parsed("tables and lists")
+    stack: list[tuple[int, Entry]] = []  # open list items by indentation
+    index, in_fence = 0, False
+    while index < len(lines):
+        line, number = lines[index], index + 1
+        index += 1
+        if in_fence or FENCE.match(line):
+            in_fence ^= bool(FENCE.match(line))
+            indent = len(line) - len(line.lstrip())
+            if stack and (indent > stack[-1][0] or not line.strip()):
+                stack[-1][1].body.append(line)
+            elif line.strip():
+                parsed.unrecognized.append((number, line))
+            continue
+        if not line.strip():
+            if stack:
+                stack[-1][1].body.append("")
+            continue
+        if line.lstrip().startswith("|") and index < len(lines) and _is_separator(lines[index]):
+            stack.clear()
+            index = _parse_table(lines, index - 1, parsed, default_status)
+            continue
+        item = LIST_ITEM.match(line)
+        if item:
+            indent = len(item.group(1).expandtabs(4))
+            while stack and stack[-1][0] >= indent:
+                stack.pop()
+            entry = _list_entry(item.group(2), number, default_status, parsed)
+            if entry:
+                if stack:
+                    entry.parent_entry = stack[-1][1]
+                parsed.entries.append(entry)
+                stack.append((indent, entry))
+            else:
+                parsed.unrecognized.append((number, line))
+            continue
+        indent = len(line.expandtabs(4)) - len(line.expandtabs(4).lstrip())
+        owner = next((entry for level, entry in reversed(stack) if indent > level), None)
+        if owner:
+            owner.body.append(line.strip())
+        else:
+            stack.clear()
+            parsed.unrecognized.append((number, line))
+    return parsed
+
+
+def _list_entry(text: str, number: int, default_status: str, parsed: Parsed) -> Entry | None:
+    status = default_status
+    box = CHECKBOX.match(text)
+    extra = None
+    if box:
+        mark, text = box.group(1), box.group(2)
+        if mark in "xX":
+            status = "done"
+        elif mark != " ":
+            extra = f"Отметка в исходном плане: [{mark}]"
+            parsed.notes.append((number, f"unknown checkbox [{mark}], status set to {default_status}"))
+    given = None
+    found = ITEM_ID.match(text.strip())
+    if found:
+        given = found.group("a") or found.group("b") or found.group("c")
+        text = found.group("title")
+    title = model.one_line(text)
+    if not title:
+        return None
+    entry = Entry(number, "task", title, given_id=given, fields={"status": status})
+    if extra:
+        entry.body.append(extra)
+    return entry
+
+
+def _cells(line: str) -> list[str]:
+    text = line.strip()
+    text = text[1:] if text.startswith("|") else text
+    text = text[:-1] if text.endswith("|") and not text.endswith("\\|") else text
+    return [cell.strip().replace("\\|", "|") for cell in re.split(r"(?<!\\)\|", text)]
+
+
+def _is_separator(line: str) -> bool:
+    cells = _cells(line)
+    return line.strip().startswith("|") and all(re.fullmatch(r":?-+:?", cell) for cell in cells)
+
+
+def _parse_table(lines: list[str], start: int, parsed: Parsed, default_status: str) -> int:
+    header = _cells(lines[start])
+    names = []
+    for cell in header:
+        plain = cell.strip("*_` ").casefold()
+        names.append(next((key for key, words in COLUMNS.items() if plain in words), None))
+    usable = "title" in names
+    if not usable:
+        parsed.unrecognized.append((start + 1, f"{lines[start]}   <- table without a title column"))
+    else:
+        unknown = [cell for cell, name in zip(header, names) if name is None]
+        if unknown:
+            parsed.notes.append((start + 1, f"unknown columns, kept in descriptions: {', '.join(unknown)}"))
+    index = start + 2
+    while index < len(lines) and lines[index].lstrip().startswith("|"):
+        line, number = lines[index], index + 1
+        index += 1
+        cells = _cells(line)
+        if not usable or len(cells) > len(header):
+            reason = "" if not usable else "   <- more cells than columns"
+            parsed.unrecognized.append((number, line + reason))
+            continue
+        entry = Entry(number, "task", "", fields={"status": default_status})
+        for position, cell in enumerate(cells):
+            name = names[position]
+            if not cell or cell in ("-", "—"):
+                continue
+            if name is None:
+                entry.body.append(f"{header[position]}: {cell}")
+            elif name == "title":
+                entry.title = model.one_line(cell) or ""
+            elif name == "id":
+                entry.given_id = cell.strip("*` ")
+                try:
+                    model.check_id(entry.given_id)
+                except PlanmapError as error:
+                    entry.errors.append(str(error))
+            elif name == "description":
+                entry.body.insert(0, cell)
+            elif name in names[:position]:
+                entry.body.append(f"{header[position]}: {cell}")
+            else:
+                entry.fields[name] = cell
+        if entry.title:
+            parsed.entries.append(entry)
+        else:
+            parsed.unrecognized.append((number, f"{line}   <- row without a title"))
+    return index
+
+
+# planning and writing
+
+@dataclass
+class Plan:
+    parsed: Parsed
+    ready: list[Entry]
+    skipped: list[Entry]
+    invalid: list[Entry]
+    similar: list[str]
+
+
+def plan(parsed: Parsed, snapshot) -> Plan:
+    """Turn entries into records and decide what can be written. Writes nothing."""
+    entries = parsed.entries
+    for entry in entries:
+        entry.errors = list(dict.fromkeys(entry.errors))
+        entry.skip, entry.record = None, None
+    _mark_duplicates(entries)
+
+    index = similar.TitleIndex([*snapshot.tasks.values(), *snapshot.decisions.values()])
+    taken = snapshot.taken_ids()
+    taken.update(e.given_id.casefold() for e in entries if e.given_id)
+    resolved: dict[str, str] = {}  # reference in the file -> final id
+    similar_notes: list[str] = []
+    for entry in entries:
+        existing = None
+        if entry.given_id and entry.given_id.casefold() in snapshot.names:
+            existing = entry.given_id
+            entry.skip = "id already exists, left untouched"
+        elif not entry.given_id and not entry.errors:
+            pool = snapshot.tasks if entry.kind == "task" else snapshot.decisions
+            wanted = similar.normalize(entry.title)
+            same = next((r for r in pool.values() if similar.normalize(r.title) == wanted), None)
+            if same:
+                existing = same.id
+                entry.skip = f"same title as {same.id}, left untouched"
+        if existing:
+            final = existing
+        elif entry.given_id:
+            final = entry.given_id
+        else:
+            final = store.new_id("T" if entry.kind == "task" else "D", taken)
+            taken.add(final.casefold())
+        entry.fields["_id"] = final
+        for ref in (entry.given_id, entry.alias):
+            if ref and entry.kind == "task":
+                resolved[ref.casefold()] = final
+        if not entry.skip:
+            matches = index.find(entry.title, limit=3)
+            if matches:
+                similar_notes.append(
+                    f"line {entry.line}: '{entry.title}' resembles {', '.join(m.id for m in matches)}"
+                )
+
+    for entry in entries:
+        if not entry.skip and not entry.errors:
+            _build_record(entry, resolved, snapshot)
+    _reject_broken_links(entries, snapshot)
+    return Plan(
+        parsed,
+        ready=[e for e in entries if not e.skip and not e.errors],
+        skipped=[e for e in entries if e.skip],
+        invalid=[e for e in entries if e.errors and not e.skip],
+        similar=similar_notes,
+    )
+
+
+def _mark_duplicates(entries: list[Entry]) -> None:
+    for attribute in ("given_id", "alias"):
+        seen: dict[str, list[Entry]] = {}
+        for entry in entries:
+            value = getattr(entry, attribute)
+            if value:
+                seen.setdefault(value.casefold(), []).append(entry)
+        for group in seen.values():
+            if len(group) > 1:
+                where = ", ".join(str(e.line) for e in group)
+                for entry in group:
+                    message = f"{getattr(entry, attribute)} is used more than once (lines {where})"
+                    if message not in entry.errors:
+                        entry.errors.append(message)
+
+
+def _build_record(entry: Entry, resolved: dict[str, str], snapshot) -> None:
+    fields = entry.fields
+
+    def attempt(action):
+        try:
+            return action()
+        except PlanmapError as error:
+            entry.errors.append(str(error))
+            return None
+
+    def reference(text: str, role: str):
+        key = text.strip().strip("*`").casefold()
+        if key in resolved:
+            return resolved[key]
+        existing = snapshot.task(key)
+        if existing:
+            return existing.id
+        entry.errors.append(f"{role}: unknown task {text.strip()}")
+        return None
+
+    body = attempt(lambda: model.clean_body("\n".join(entry.body))) or ""
+    if entry.kind == "decision":
+        date = attempt(lambda: model.check_date(fields.get("date", ""), "date"))
+        if not body:
+            entry.errors.append("a decision needs a description: why")
+        if not entry.errors:
+            entry.record = Decision(id=fields["_id"], title=entry.title, date=date, body=body)
+        return
+
+    task = Task(id=fields["_id"], title=entry.title, body=body)
+    word = fields["status"].strip().strip("*`").casefold()
+    status = STATUS_WORDS.get(word)
+    if status is None:
+        entry.errors.append(f"unknown status {fields['status']!r}; use {', '.join(STATUSES)}")
+    task.status = status or "idea"
+    if "value" in fields:
+        task.value = attempt(lambda: model.check_value(fields["value"]))
+    if "effort" in fields:
+        task.effort = attempt(
+            lambda: model.check_choice(fields["effort"].upper(), tuple(EFFORTS), "effort"))
+    task.roi_reason = model.one_line(fields.get("roi_reason"))
+    task.commit = model.one_line(fields.get("commit"))
+    for key in ("created", "closed"):
+        if fields.get(key):
+            setattr(task, key, attempt(lambda: model.check_date(fields[key], key)))
+    task.created = task.created or today().isoformat()
+    if task.status not in CLOSED_STATUSES and task.closed:
+        entry.errors.append(f"closed date given for status {task.status}")
+    if "parent" in fields:
+        task.parent = reference(fields["parent"], "parent")
+    elif entry.parent_entry is not None:
+        task.parent = entry.parent_entry.fields["_id"]
+    names = [n for n in re.split(r"[,;]", fields.get("depends_on", "")) if n.strip()]
+    deps = [reference(name, "depends_on") for name in names]
+    task.depends_on = list(dict.fromkeys(d for d in deps if d))
+    for number, (due, do, expect, state) in entry.checks:
+        check = attempt(lambda: Check(
+            due=model.check_date(due, f"line {number}: check date"),
+            do=model.one_line(do) or _fail(f"line {number}: check needs an action"),
+            expect=model.one_line(expect),
+            status=model.check_choice(state or "pending", CHECK_STATUSES, "check status"),
+        ))
+        if check:
+            task.checks.append(check)
+    if not entry.errors:
+        entry.record = task
+
+
+def _fail(message: str):
+    raise PlanmapError(message)
+
+
+def _reject_broken_links(entries: list[Entry], snapshot) -> None:
+    """A record must not be written if it would point at one that is not, or close a cycle."""
+    while True:
+        good = {e.record.id.casefold(): e for e in entries if e.record and not e.errors and not e.skip}
+        changed = False
+        for entry in good.values():
+            record = entry.record
+            if not isinstance(record, Task):
+                continue
+            for item in [*record.depends_on, *([record.parent] if record.parent else [])]:
+                key = item.casefold()
+                if key not in good and key not in snapshot.tasks:
+                    entry.errors.append(f"points to {item}, which will not be imported")
+                    changed = True
+                    break
+        if changed:
+            continue
+        combined = store.Snapshot(tasks=dict(snapshot.tasks))
+        combined.tasks.update(
+            {key: e.record for key, e in good.items() if isinstance(e.record, Task)})
+        graph = Graph(combined)
+        for cycle in graph.cycles():
+            for name in cycle:
+                entry = good.get(name.casefold())
+                if entry and not entry.errors:
+                    entry.errors.append(f"part of a cycle: {' -> '.join(cycle)}")
+                    changed = True
+        if not changed:
+            return
+
+
+def write(project: store.Project, parsed: Parsed, skip_invalid: bool) -> Plan:
+    """Re-plan under the lock and create the new files. Never overwrites."""
+    with project.lock():
+        result = plan(parsed, project.load())
+        if result.invalid and not skip_invalid:
+            return result
+        for entry in result.ready:
+            project.save(entry.record, create=True)
+    return result
+
+
+# reconciliation with the original plan
+
+@dataclass
+class Reconciliation:
+    ids_total: int
+    ids_missing: list[tuple[int, str]]
+    items_total: int
+    items_missing: list[tuple[int, str]]
+    lines_total: int | None
+    lines_uncovered: list[tuple[int, str]]
+    bad_ranges: list[str]
+
+
+def reconcile(result: Plan, snapshot, original: str, id_pattern: str = DEFAULT_ID_PATTERN) -> Reconciliation:
+    """What the original plan mentions that the converted file did not bring in.
+
+    Ids are matched exactly. List items and table rows without an id are matched
+    by line numbers ('source:') or by title, which is a heuristic. Tasks buried
+    in prose can only be traced through 'source:'.
+    """
+    try:
+        pattern = re.compile(id_pattern)
+    except re.error as error:
+        raise PlanmapError(f"bad --id-pattern: {error}") from None
+    lines = original.removeprefix("﻿").replace("\r\n", "\n").split("\n")
+    included = [*result.ready, *result.skipped]
+    present = set(snapshot.names)
+    present.update(e.fields["_id"].casefold() for e in included)
+    present.update(e.given_id.casefold() for e in included if e.given_id)
+
+    first_seen: dict[str, tuple[int, str]] = {}
+    for number, line in enumerate(lines, 1):
+        for match in pattern.finditer(line):
+            first_seen.setdefault(match.group(0).casefold(), (number, match.group(0)))
+    ids_missing = sorted(v for k, v in first_seen.items() if k not in present)
+
+    spans = [(a, b) for e in included for a, b in e.source]
+    covered = {n for a, b in spans for n in range(max(a, 1), min(b, len(lines)) + 1)}
+    bad_ranges = [f"{a}-{b}" for a, b in spans if a < 1 or b > len(lines) or a > b]
+
+    titles = similar.TitleIndex(
+        [_Titled(str(i), e.title) for i, e in enumerate(included)] + list(snapshot.tasks.values()))
+    items = _parse_plain(lines, "idea").entries
+    unnumbered = [e for e in items if not (e.given_id and e.given_id.casefold() in first_seen)
+                  and not pattern.search(e.title)]
+    items_missing = [
+        (e.line, e.title) for e in unnumbered if e.line not in covered and not titles.find(e.title, 1)
+    ]
+
+    lines_total, uncovered = None, []
+    if spans:
+        meaningful = [
+            (n, line) for n, line in enumerate(lines, 1)
+            if line.strip() and not line.lstrip().startswith("#")
+            and not re.fullmatch(r"[\s|:*_=-]+", line)
+        ]
+        lines_total = len(meaningful)
+        uncovered = [(n, line) for n, line in meaningful if n not in covered]
+    return Reconciliation(len(first_seen), ids_missing, len(unnumbered), items_missing,
+                          lines_total, uncovered, bad_ranges)
+
+
+@dataclass
+class _Titled:
+    id: str
+    title: str
+
+
+# report
+
+def report(result: Plan, written: bool, recon: Reconciliation | None = None) -> str:
+    parsed = result.parsed
+    tasks = sum(e.kind == "task" for e in parsed.entries)
+    out = [
+        f"Формат: {parsed.format}",
+        f"Записей распознано: {len(parsed.entries)} (задач {tasks}, решений {len(parsed.entries) - tasks})",
+        f"  {'записано' if written else 'можно записать'}: {len(result.ready)}",
+        f"  пропущено, уже есть в плане: {len(result.skipped)}",
+        f"  с ошибками: {len(result.invalid)}",
+        f"Нераспознанных строк: {len(parsed.unrecognized)}",
+    ]
+
+    def block(title: str, rows: list[str]):
+        if rows:
+            out.append("")
+            out.append(f"{title} ({len(rows)}):")
+            out.extend(f"  {row}" for row in rows)
+
+    block("Записи" if written else "Предпросмотр записей", [
+        f"стр. {e.line}: {e.record.id if e.given_id else e.alias or 'новый id'} "
+        f"{getattr(e.record, 'status', 'decision')} {e.record.title}"
+        + (f" [в {e.parent_entry.title}]" if e.parent_entry else "")
+        for e in result.ready
+    ])
+    block("С ошибками, не будут записаны" if not written else "С ошибками, не записаны", [
+        f"стр. {e.line}: {e.label} {e.title}: {'; '.join(e.errors)}" for e in result.invalid
+    ])
+    block("Пропущены", [f"стр. {e.line}: {e.label} {e.title}: {e.skip}" for e in result.skipped])
+    block("Нераспознано", [f"стр. {n}: {text.strip()}" for n, text in parsed.unrecognized])
+    block("Замечания", [f"стр. {n}: {text}" for n, text in parsed.notes])
+    block("Похожие названия", result.similar)
+
+    if recon:
+        out.append("")
+        out.append("Сверка с исходным планом")
+        out.append(f"  id в исходнике: {recon.ids_total}, вошло: {recon.ids_total - len(recon.ids_missing)}, "
+                   f"пропущено: {len(recon.ids_missing)}")
+        out.append(f"  пунктов списков и строк таблиц без id: {recon.items_total}, "
+                   f"сопоставлено: {recon.items_total - len(recon.items_missing)}, "
+                   f"не сопоставлено: {len(recon.items_missing)} (сопоставление по названию приблизительное)")
+        if recon.lines_total is None:
+            out.append("  построчная сверка невозможна: в файле нет полей 'source:'; "
+                       "задачи, описанные сплошным текстом, не проверены")
+        else:
+            out.append(f"  значимых строк в исходнике: {recon.lines_total}, "
+                       f"покрыто полями 'source:': {recon.lines_total - len(recon.lines_uncovered)}")
+        block("Пропущенные id (строка исходника)", [f"стр. {n}: {i}" for n, i in recon.ids_missing])
+        block("Не сопоставленные пункты", [f"стр. {n}: {t}" for n, t in recon.items_missing])
+        block("Непокрытые строки", [f"стр. {n}: {t.strip()}" for n, t in recon.lines_uncovered])
+        block("Неверные диапазоны source", recon.bad_ranges)
+    return "\n".join(out)
