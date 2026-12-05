@@ -9,7 +9,7 @@ from pathlib import Path
 from . import __version__, ops, query
 from .errors import PlanmapError
 from .model import CHECK_STATUSES, EFFORTS, STATUSES
-from .store import Project
+from .store import Binding, Project
 
 PROTOCOL_VERSIONS = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
 INSTRUCTIONS = (
@@ -162,8 +162,8 @@ def call_tool(project: Project, name: str, args: dict, actor: str | None = None)
 
 
 class Server:
-    def __init__(self, start: Path):
-        self.start = start
+    def __init__(self, start: Path, workdir: Path | None = None):
+        self.binding = Binding(start, workdir)
         self.client_name = None
         self.actor = None  # fixed at the first tool call, for the life of the process
 
@@ -183,23 +183,25 @@ class Server:
             client = params.get("clientInfo")
             self.client_name = client.get("name") if isinstance(client, dict) else None
             asked = params.get("protocolVersion")
-            return _result(request_id, {
+            reply = {
                 "protocolVersion": asked if asked in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[-1],
                 "capabilities": {"tools": {}},
                 "serverInfo": {"name": "planmap", "version": __version__},
-                "instructions": INSTRUCTIONS,
-            })
+            }
+            if self._in_project():
+                reply["instructions"] = INSTRUCTIONS
+            return _result(request_id, reply)
         if method == "ping":
             return _result(request_id, {})
         if method == "tools/list":
-            return _result(request_id, {"tools": TOOLS})
+            return _result(request_id, {"tools": TOOLS if self._in_project() else []})
         if method == "tools/call":
             name = params.get("name")
             if name not in _SCHEMAS:
                 return _error(request_id, -32602, f"unknown tool: {name}")
             try:
                 # The project is looked up on every call, so 'planmap init' needs no restart.
-                project = Project.discover(self.start)
+                project = Project(self.binding.root())
                 self.actor = self.actor or ops.session_actor(self.client_name)
                 text = call_tool(project, name, params.get("arguments") or {}, self.actor)
                 failed = False
@@ -210,6 +212,14 @@ class Server:
                 text, failed = query.render_failure(error), True
             return _result(request_id, {"content": [{"type": "text", "text": text}], "isError": failed})
         return _error(request_id, -32601, f"unknown method: {method}")
+
+    def _in_project(self) -> bool:
+        # A project that cannot be opened (format, damaged .planmap) still counts: a call explains.
+        try:
+            self.binding.root()
+        except PlanmapError:
+            return False
+        return True
 
 
 def _result(request_id, result: dict) -> dict:
@@ -227,7 +237,7 @@ def encode(message) -> str:
 def serve(start: Path, stdin=None, stdout=None) -> None:
     stdin = stdin or sys.stdin.buffer
     stdout = stdout or sys.stdout.buffer
-    server = Server(start)
+    server = Server(start, workdir=Path("."))
     for line in stdin:
         if not line.strip():
             continue

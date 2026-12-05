@@ -31,7 +31,15 @@ _GITIGNORE = f".lock\n*.tmp\n{CLAIMS}/\n"
 
 
 def find_root(start: Path) -> Path | None:
-    """Nearest directory at or above `start` holding .planmap/, within one repository."""
+    """Nearest directory at or above `start` holding .planmap/, within one repository.
+
+    None also if that directory cannot be a project.
+    """
+    nearest = _nearest(start)
+    return None if nearest is None or _cannot_be_project(nearest) else nearest
+
+
+def _nearest(start: Path) -> Path | None:
     current = start.resolve()
     for directory in (current, *current.parents):
         if os.path.lexists(directory / DIR_NAME):
@@ -41,8 +49,66 @@ def find_root(start: Path) -> Path | None:
     return None
 
 
+_NOT_A_PROJECT = "the home directory, folders above it and the file system root cannot be a project"
+
+
+def _cannot_be_project(directory: Path) -> bool:
+    """The home directory, every folder above it and the file system root.
+
+    A plan there would be seen from every folder below. `directory` is resolved.
+    The home directory is the one the environment of this process names.
+    """
+    home = Path(os.path.expanduser("~")).resolve()
+    return directory == directory.parent or home.is_relative_to(directory)
+
+
+def require_root(start: Path) -> Path:
+    """Like find_root, but explains why there is no project."""
+    nearest = _nearest(start)
+    if nearest is None:
+        raise PlanmapError(f"no {DIR_NAME}/ found from {start}; run 'planmap init' in the project root")
+    if _cannot_be_project(nearest):
+        raise PlanmapError(
+            f"{nearest / DIR_NAME} is ignored: {_NOT_A_PROJECT}; run 'planmap init' in the project folder"
+        )
+    return nearest
+
+
+class Binding:
+    """The one project a long-running process may serve.
+
+    The project is looked up anew each time, but once found, no other one is
+    accepted. With `workdir`, the project is served only to a process working
+    at or below its root.
+    """
+
+    def __init__(self, start: Path, workdir: Path | None = None):
+        self.start = start
+        self.workdir = workdir
+        self.bound: Path | None = None
+
+    def root(self) -> Path:
+        """Root of the project to serve now, or PlanmapError saying why there is none."""
+        try:
+            root = require_root(self.start)
+            if self.workdir is not None and not self.workdir.resolve().is_relative_to(root):
+                raise PlanmapError("the working directory is outside the project given by --root")
+        except (OSError, RuntimeError) as error:  # a removed working directory, a loop of links
+            raise PlanmapError(f"cannot look for a project: {error}") from None
+        if self.bound is None:
+            self.bound = root
+        elif root != self.bound:
+            raise PlanmapError(
+                f"this server works with {self.bound / DIR_NAME} and does not switch projects; "
+                "restart it to use another one"
+            )
+        return root
+
+
 def init(root: Path) -> bool:
     """Create .planmap/ in `root`. Returns False if it already existed."""
+    if _cannot_be_project(root.resolve()):
+        raise PlanmapError(f"{root}: {_NOT_A_PROJECT}")
     base = root / DIR_NAME
     existed = os.path.lexists(base)
     if not existed:
@@ -108,10 +174,7 @@ class Project:
 
     @classmethod
     def discover(cls, start: Path) -> "Project":
-        root = find_root(start)
-        if root is None:
-            raise PlanmapError(f"no {DIR_NAME}/ found from {start}; run 'planmap init' in the project root")
-        return cls(root)
+        return cls(require_root(start))
 
     def subdir(self, name: str, create: bool = False) -> Path:
         path = self.base / name
