@@ -2,13 +2,15 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from tests.helpers import ProjectCase
+from tests.helpers import WINDOWS, ProjectCase, directory_link_kinds, ignores_case, junction, symlink
 
 from planmap import model, store
 from planmap.cli import main
 from planmap.errors import ParseError, PlanmapError
 from planmap.model import Check, Decision, Task
+from planmap.validate import report
 
 try:
     import yaml
@@ -128,6 +130,17 @@ class StoreTest(ProjectCase):
         os.rename(self.root / ".planmap/tasks/T-1.md", self.root / ".planmap/tasks/T-9.md")
         self.assertIn("does not match", self.project.load().problems[0].message)
 
+    def test_names_differing_only_in_case_are_one_id(self):
+        """Where the file system cannot hold both files, the listing is made up."""
+        self.put("JS-LIBS")
+        path = self.root / ".planmap/tasks/JS-LIBS.md"
+
+        def both(directory, pattern):
+            return [path, path.with_name("js-libs.md")] if directory.name == "tasks" else []
+
+        with mock.patch.object(Path, "glob", both):
+            self.assertIn("also used", self.project.load().problems[0].message)
+
     def test_case_insensitive_duplicate(self):
         self.put("JS-LIBS")
         self.put("js-libs")
@@ -148,27 +161,70 @@ class StoreTest(ProjectCase):
                 self.project.path_for("task", bad)
 
     def test_symlinked_file_is_not_read(self):
-        outside = tempfile.NamedTemporaryFile("w", suffix=".md", delete=False)
+        outside = tempfile.NamedTemporaryFile("w", suffix=".md", encoding="utf-8", delete=False)
         outside.write("---\nid: T-9\ntitle: secret\nstatus: idea\n---\n")
         outside.close()
         self.addCleanup(os.unlink, outside.name)
-        (self.root / ".planmap/tasks/T-9.md").symlink_to(outside.name)
+        symlink(self, self.root / ".planmap/tasks/T-9.md", outside.name)
         snapshot = self.project.load()
         self.assertEqual(snapshot.tasks, {})
         self.assertIn("symbolic", snapshot.problems[0].message)
 
-    def test_symlinked_directories_are_refused(self):
+    def test_linked_directories_are_refused(self):
+        for kind, link in directory_link_kinds():
+            for place in ("tasks", "decisions"):
+                with self.subTest(kind=kind, place=place), tempfile.TemporaryDirectory() as temp, \
+                        tempfile.TemporaryDirectory() as elsewhere:
+                    root = Path(temp).resolve()
+                    store.init(root)
+                    project = store.Project(root)
+                    outside = Path(elsewhere) / "SECRET.md"
+                    outside.write_text("---\nid: SECRET\ntitle: x\nstatus: idea\n---\n", encoding="utf-8")
+                    os.rmdir(root / ".planmap" / place)
+                    link(self, root / ".planmap" / place, elsewhere)
+                    record = (Task(id="T-1", title="x") if place == "tasks"
+                              else Decision(id="D-1", title="x", date="2026-01-01"))
+                    for create in (True, False):
+                        with self.assertRaises(PlanmapError):
+                            project.save(record, create=create)
+                    with self.assertRaises(PlanmapError):
+                        store.init(root)
+                    snapshot = project.load()
+                    self.assertEqual((snapshot.tasks, snapshot.decisions), ({}, {}))
+                    self.assertIn("real directory", snapshot.problems[0].message)
+                    self.assertNotIn("SECRET", report(project)[0])
+                    self.assertEqual(os.listdir(elsewhere), ["SECRET.md"])
+
+    def test_a_linked_planmap_is_refused(self):
+        for kind, link in directory_link_kinds():
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as elsewhere:
+                other = self.root / kind.replace(" ", "-")
+                other.mkdir()
+                link(self, other / ".planmap", elsewhere)
+                for action in (store.Project, store.init):
+                    with self.assertRaisesRegex(PlanmapError, "real directory"):
+                        action(other)
+                self.assertEqual(os.listdir(elsewhere), [])
+
+    def test_a_linked_lock_file_is_not_opened(self):
         with tempfile.TemporaryDirectory() as elsewhere:
-            os.rmdir(self.root / ".planmap/tasks")
-            (self.root / ".planmap/tasks").symlink_to(elsewhere)
-            with self.assertRaises(PlanmapError):
-                self.project.save(Task(id="T-1", title="x"), create=True)
+            target = Path(elsewhere) / "target"
+            symlink(self, self.root / ".planmap/.lock", target)
+            with self.assertRaisesRegex(PlanmapError, "cannot open lock file"):
+                with self.project.lock():
+                    pass
             self.assertEqual(os.listdir(elsewhere), [])
-            other = self.root / "sub"
-            other.mkdir()
-            (other / ".planmap").symlink_to(elsewhere)
-            with self.assertRaises(PlanmapError):
-                store.Project(other)
+
+    @unittest.skipUnless(WINDOWS, "junctions exist only on Windows")
+    def test_a_junction_in_place_of_a_file_is_not_opened(self):
+        with tempfile.TemporaryDirectory() as elsewhere:
+            for name in ("tasks/T-9.md", ".lock"):
+                junction(self.root / ".planmap" / name, elsewhere)
+            self.assertIn("junctions are not followed", self.project.load().problems[0].message)
+            with self.assertRaisesRegex(PlanmapError, "cannot open lock file"):
+                with self.project.lock():
+                    pass
+            self.assertEqual(os.listdir(elsewhere), [])
 
     def test_discovery_stops_at_repository_boundary(self):
         nested = self.root / "src" / "deep"

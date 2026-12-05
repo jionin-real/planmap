@@ -20,6 +20,9 @@ ACTOR_MAX = 40
 ACTOR_PUNCTUATION = "._-@#+"
 
 ID_PATTERN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,62}[A-Za-z0-9_])?$")
+DEVICE_NAMES = frozenset(  # Windows opens a device instead of such a file, extension or not
+    ["con", "prn", "aux", "nul", *(f"{port}{n}" for port in ("com", "lpt") for n in range(10))]
+)
 SOURCE_COMMIT = re.compile(r"commit:[0-9a-fA-F]{4,64}")
 SOURCE_LINES = re.compile(r"([0-9]{1,9})(?:-([0-9]{1,9}))?")
 CLAIM_TIME = "%Y-%m-%dT%H:%M:%SZ"
@@ -37,7 +40,13 @@ def check_id(value: str) -> str:
         raise PlanmapError(
             f"invalid id {value!r}: use latin letters, digits, '-', '_', '.', up to 64 characters"
         )
+    if is_device_name(value):
+        raise PlanmapError(f"invalid id {value!r}: Windows reserves this name for a device")
     return value
+
+
+def is_device_name(name: str) -> bool:
+    return name.split(".")[0].casefold() in DEVICE_NAMES
 
 
 def one_line(value: str | None) -> str | None:

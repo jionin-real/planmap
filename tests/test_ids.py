@@ -3,7 +3,7 @@ import re
 import shutil
 import unittest
 
-from tests.helpers import ProjectCase, git
+from tests.helpers import ProjectCase, git, ignores_case
 
 from planmap import store
 from planmap.model import Task
@@ -42,7 +42,7 @@ def _create_many(root, count):
 
 class ParallelWritersTest(ProjectCase):
     def test_processes_never_share_an_id(self):
-        context = multiprocessing.get_context("fork")
+        context = multiprocessing.get_context("spawn")  # the one every system has
         workers = [context.Process(target=_create_many, args=(self.root, 15)) for _ in range(4)]
         for worker in workers:
             worker.start()
@@ -78,6 +78,8 @@ class GitBranchTest(ProjectCase):
         self.assertIn("conflict", problems[0].message)
 
     def test_names_differing_in_case_are_reported_after_merge(self):
+        if ignores_case(self.root):
+            self.skipTest("case-insensitive file system: git cannot check out both files")
         self.commit_on("one", Task(id="JS-LIBS", title="один"))
         self.commit_on("two", Task(id="js-libs", title="два"))
         merge = git(self.root, "merge", "--no-edit", "one", check=False)

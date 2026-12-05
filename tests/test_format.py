@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests.helpers import SRC, git
+from tests.helpers import ROOT_USER, SRC, WINDOWS, directory_link_kinds, git, symlink
 from tests.test_mcp import ServerCase
 
 from planmap import importer, model, ops, server, store
@@ -130,7 +130,7 @@ class FormatMarkerTest(Case):
         return self.root / ".planmap/format"
 
     def test_init_writes_the_marker(self):
-        self.assertEqual(self.marker().read_text(), "1\n")
+        self.assertEqual(self.marker().read_text(encoding="utf-8"), "1\n")
 
     def test_project_without_marker_works_and_old_files_gain_no_keys(self):
         self.marker().unlink()
@@ -154,12 +154,12 @@ class FormatMarkerTest(Case):
         for name, arguments in calls.items():
             with self.subTest(tool=name):
                 self.assertIn(expected, self.call(name, ok=False, **arguments))
-        with tempfile.NamedTemporaryFile("w", suffix=".md", encoding="utf-8") as plan:
-            plan.write("- пункт\n")
-            plan.flush()
+        with tempfile.TemporaryDirectory() as elsewhere:
+            plan = Path(elsewhere) / "plan.md"
+            plan.write_text("- пункт\n", encoding="utf-8")
             root = str(self.root)
             for argv in (["init", "--root", root], ["validate", "--root", root],
-                         ["import", plan.name, "--root", root], ["import", plan.name, "--write", "--root", root]):
+                         ["import", str(plan), "--root", root], ["import", str(plan), "--write", "--root", root]):
                 with self.subTest(command=argv[:3]):
                     stderr, stdout = io.StringIO(), io.StringIO()
                     with contextlib.redirect_stderr(stderr), contextlib.redirect_stdout(stdout):
@@ -172,18 +172,18 @@ class FormatMarkerTest(Case):
         self.assertEqual(after, before)
 
     def test_newer_format_is_refused_everywhere(self):
-        self.marker().write_text("2\n")
+        self.marker().write_text("2\n", encoding="utf-8")
         self.assert_refused("upgrade planmap")
 
     def test_unreadable_marker_is_refused(self):
         for text in ("one\n", "", "0\n", "1.5\n"):
-            self.marker().write_text(text)
+            self.marker().write_text(text, encoding="utf-8")
             with self.subTest(text), self.assertRaisesRegex(PlanmapError, "format number"):
                 store.Project(self.root)
 
     def test_symlinked_marker_is_not_followed(self):
         self.marker().unlink()
-        self.marker().symlink_to("/dev/null")
+        symlink(self, self.marker(), "/dev/null")
         with self.assertRaisesRegex(PlanmapError, "symbolic"):
             store.Project(self.root)
 
@@ -239,7 +239,7 @@ class ClaimTest(Case):
     def test_in_progress_takes_and_repeat_extends(self):
         answer = self.call("update", id="A", status="in_progress")
         self.assertIn("claim: yours until 2026-06-01T16:00:00Z", answer)
-        self.assertEqual(self.claim_path("A").read_text(), "holder: me#1\nexpires: 2026-06-01T16:00:00Z\n")
+        self.assertEqual(self.claim_path("A").read_text(encoding="utf-8"), "holder: me#1\nexpires: 2026-06-01T16:00:00Z\n")
         self.clock.advance(60)
         answer = self.call("update", id="A", status="in_progress")
         self.assertIn("until 2026-06-01T17:00:00Z", answer)
@@ -345,7 +345,7 @@ class ClaimTest(Case):
         self.call("update", id="A", status="in_progress")
         for text in ("garbage", "holder: a b\nexpires: 2030-01-01T00:00:00Z\n",
                      "holder: x\nexpires: 2030-13-01T00:00:00Z\n"):
-            self.claim_path("A").write_text(text)
+            self.claim_path("A").write_text(text, encoding="utf-8")
             with self.subTest(text):
                 self.assertIn("unreadable claim", report(self.project)[0])
                 self.assertNotIn("@", self.as_(self.other(), "search"))
@@ -359,21 +359,35 @@ class ClaimTest(Case):
     def test_symlinked_claims_are_not_followed(self):
         with tempfile.TemporaryDirectory() as elsewhere:
             target = Path(elsewhere) / "A"
-            target.write_text("holder: intruder\nexpires: 2030-01-01T00:00:00Z\n")
+            target.write_text("holder: intruder\nexpires: 2030-01-01T00:00:00Z\n", encoding="utf-8")
             (self.root / ".planmap/claims").mkdir()
-            self.claim_path("A").symlink_to(target)
+            symlink(self, self.claim_path("A"), target)
             self.assertNotIn("intruder", self.call("search"))
             self.assertIn("symbolic", report(self.project)[0])
             self.call("update", id="A", status="in_progress")
             self.assertFalse(self.claim_path("A").is_symlink())
-            self.assertIn("intruder", target.read_text())
-            shutil.rmtree(self.root / ".planmap/claims")
-            (self.root / ".planmap/claims").symlink_to(elsewhere)
-            before = self.path("A").read_bytes()
-            self.call("update", ok=False, id="A", status="in_progress", title="не записывать")
-            self.assertEqual(self.path("A").read_bytes(), before)
-            self.call("update", id="A", status="done", force=True)
-            self.assertIn("intruder", target.read_text())
+            self.assertIn("intruder", target.read_text(encoding="utf-8"))
+
+    def test_a_linked_claims_folder_is_not_followed(self):
+        self.put("A", status="approved")
+        for kind, link in directory_link_kinds():
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as elsewhere:
+                self.check_linked_claims(link, Path(elsewhere))
+
+    def check_linked_claims(self, link, elsewhere):
+        target = elsewhere / "A"
+        target.write_text("holder: intruder\nexpires: 2030-01-01T00:00:00Z\n", encoding="utf-8")
+        claims = self.root / ".planmap/claims"
+        link(self, claims, elsewhere)
+        self.addCleanup(lambda: os.path.lexists(claims) and os.unlink(claims))
+        self.call("update", id="A", status="approved", force=True)
+        self.assertNotIn("intruder", self.call("search"))
+        before = self.path("A").read_bytes()
+        self.call("update", ok=False, id="A", status="in_progress", title="не записывать")
+        self.assertEqual(self.path("A").read_bytes(), before)
+        self.call("update", id="A", status="done", force=True)
+        self.assertIn("intruder", target.read_text(encoding="utf-8"))
+        os.unlink(claims)  # the link itself, so that the next kind can take its place
 
     def test_import_takes_no_claims(self):
         parsed = importer.parse("<!-- planmap-import v1 -->\n## task: IMP | из плана\nstatus: in_progress\n")
@@ -404,13 +418,33 @@ class ClaimWriteFailureTest(Case):
     def entries(self):
         return {p.name: p.read_bytes() for p in self.claims.iterdir()} if self.claims.is_dir() else {}
 
-    @unittest.skipIf(os.geteuid() == 0, "root ignores file permissions")
+    @unittest.skipIf(WINDOWS, "Windows folders ignore permission bits; see the test with a refused write")
+    @unittest.skipIf(ROOT_USER, "root ignores file permissions")
     def test_unwritable_claims_refuse_and_leave_tasks_alone(self):
+        self.claims.mkdir(exist_ok=True)
+        self.addCleanup(self.claims.chmod, 0o700)
+        self.check_refused_claims(lambda: self.claims.chmod(0o500))
+
+    def test_refused_claim_writes_leave_tasks_alone(self):
+        write = store.Project._write_temp
+
+        def refuse(project, path, text):
+            if path.parent.name == "claims":
+                raise PermissionError(errno.EACCES, "Permission denied")
+            return write(project, path, text)
+
+        def start():
+            patch = mock.patch.object(store.Project, "_write_temp", refuse)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+        self.check_refused_claims(start)
+
+    def check_refused_claims(self, break_claims):
         self.put("A", status="approved")
         self.put("B", status="in_progress")
         self.call("update", id="B", claim=30)
-        self.claims.chmod(0o500)
-        self.addCleanup(self.claims.chmod, 0o700)
+        break_claims()
         tasks = self.root / ".planmap/tasks"
         before = {p.name: p.read_bytes() for p in tasks.iterdir()}
         held = self.entries()
@@ -457,7 +491,7 @@ class ClaimWriteFailureTest(Case):
     def test_refused_task_write_keeps_even_an_unreadable_claim(self):
         self.put("A", status="approved")
         self.claims.mkdir()
-        (self.claims / "A").write_text("garbage")
+        (self.claims / "A").write_text("garbage", encoding="utf-8")
         with self.assertRaisesRegex(PlanmapError, "larger than"):
             ops.update_task(self.project, "A", status="in_progress", actor="me#1",
                             append="x" * (store.MAX_FILE_BYTES + 1))
@@ -556,7 +590,7 @@ class ActorTest(Case):
         name = self.holder("A")
         self.assertLessEqual(len(name), model.ACTOR_MAX)
         self.assertRegex(name, r"^evil-holder-root-----z+#[0-9A-Z]{4}$")
-        self.assertEqual(len(self.claim_path("A").read_text().splitlines()), 2)
+        self.assertEqual(len(self.claim_path("A").read_text(encoding="utf-8").splitlines()), 2)
         self.assertEqual(self.project.load().task("A").created_by, name)
         self.assertEqual(report(self.project)[0].count("\n"), 0)
         self.assertEqual(len(process.call("search").splitlines()), 2)
@@ -595,7 +629,7 @@ class TwoProcessesTest(Case):
 
     def test_simultaneous_take_has_one_winner(self):
         processes = [Process(self, self.root), Process(self, self.root)]
-        for round_ in range(25):
+        for round_ in range(50):
             task_id = f"R{round_}"
             self.put(task_id, status="approved")
             for process in processes:
@@ -637,7 +671,7 @@ class ClaimsStayOutOfGitTest(Case):
         self.server.actor = "me"
         self.put("A", status="approved")
         self.call("update", id="A", status="in_progress")
-        self.assertIn("claims/", (self.root / ".planmap/.gitignore").read_text())
+        self.assertIn("claims/", (self.root / ".planmap/.gitignore").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
