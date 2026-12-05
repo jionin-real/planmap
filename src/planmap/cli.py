@@ -6,9 +6,12 @@ import argparse
 import sys
 from pathlib import Path
 
-from . import __version__, importer, server, store, validate
+from . import __version__, importer, ops, query, server, store, validate
 from .errors import PlanmapError
 from .model import STATUSES
+
+STDIN = "-"
+STDIN_KEYS = ("description", "append")
 
 
 def cmd_init(args) -> int:
@@ -34,6 +37,127 @@ def cmd_validate(args) -> int:
     text, failed = validate.report(store.Project.discover(Path(args.root)))
     print(text)
     return 1 if failed else 0
+
+
+def cmd_tool(args) -> int:
+    """next, search, get, add, update, overview: the call the MCP server makes, printed as is."""
+    try:
+        project = store.Project.discover(Path(args.root))
+        text = server.call_tool(project, args.command, tool_arguments(args), ops.env_actor())
+    except PlanmapError as error:
+        print(query.render_error(error), file=sys.stderr)
+        return 2
+    except Exception as error:  # no traceback; worded as the server words it
+        print(query.render_failure(error), file=sys.stderr)
+        return 2
+    print(text)
+    return 1 if isinstance(text, ops.NotCreated) else 0
+
+
+def tool_arguments(args) -> dict:
+    """The keys given on the command line, in the shape of the tool's arguments. Values are not judged."""
+    values = {name: value for name, value in vars(args).items() if name not in ("command", "root", "run")}
+    piped = [name for name in STDIN_KEYS if values.get(name) == STDIN]
+    if len(piped) > 1:
+        raise PlanmapError("only one of --description and --append can be read from stdin")
+    for name in piped:
+        try:
+            values[name] = sys.stdin.buffer.read().decode("utf-8")
+        except UnicodeDecodeError:
+            raise PlanmapError("stdin is not valid UTF-8") from None
+    for name in ("checks", "add_checks"):
+        if name in values:
+            values[name] = [dict(zip(("due", "do", "expect"), item)) for item in values[name]]
+    if "check" in values:
+        number, status = values["check"]
+        values["check"] = {"n": _integer(number), "status": status}
+    return values
+
+
+def _integer(text: str) -> int | str:
+    """Text that is not a number stays text: the tool's own argument check refuses it."""
+    try:
+        return int(text)
+    except ValueError:
+        return text
+
+
+class _Once(argparse.Action):
+    """Refuse a repeated key where a second value would silently replace the first."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        if hasattr(namespace, self.dest):
+            parser.error(f"{option_string} can be given only once")
+        setattr(namespace, self.dest, values)
+
+
+def _add_tool_commands(commands) -> None:
+    """One command per MCP tool, one key per parameter. Absent keys are not passed on."""
+    def command(name: str, summary: str):
+        parser = commands.add_parser(name, help=summary, description=summary, allow_abbrev=False,
+                                     argument_default=argparse.SUPPRESS)
+        parser.add_argument("--root", default=".", help="where to look for the project")
+        parser.set_defaults(run=cmd_tool)
+        return parser
+
+    def paging(parser):
+        parser.add_argument("--limit", type=_integer, help=f"default {query.DEFAULT_LIMIT}, max {query.MAX_LIMIT}")
+        parser.add_argument("--offset", type=_integer)
+
+    def task_fields(parser):
+        parser.add_argument("--status")
+        parser.add_argument("--parent", help="id of the containing task")
+        parser.add_argument("--value", type=_integer, help="user or app benefit, 1-5")
+        parser.add_argument("--effort", help="S, M or L")
+        parser.add_argument("--roi-reason", help="one line")
+        parser.add_argument("--force", action="store_true")
+
+    def checks(parser, key: str):
+        parser.add_argument(key, nargs=3, action="append", metavar=("DUE", "DO", "EXPECT"),
+                            help="to verify after deploy; DUE is YYYY-MM-DD, EXPECT may be \"\"; repeatable")
+
+    nxt = command("next", "what to do now")
+    nxt.add_argument("--section", help="checks, in_progress or ready")
+    paging(nxt)
+
+    search = command("search", "find tasks and decisions")
+    search.add_argument("query", nargs="?", help="words or id")
+    search.add_argument("--status", help="a status, open or blocked")
+    search.add_argument("--parent")
+    paging(search)
+
+    get = command("get", "one task or decision in full")
+    get.add_argument("id")
+    get.add_argument("--body-offset", type=_integer)
+
+    add = command("add", "create a task or record a decision (exit code 1: similar titles, nothing created)")
+    add.add_argument("title")
+    add.add_argument("--kind", help="task (default) or decision")
+    add.add_argument("--description", help="markdown, for a decision: why; - reads stdin")
+    add.add_argument("--id", help="omit to generate")
+    task_fields(add)
+    add.add_argument("--depends-on", action="append", help="id needed first; repeatable")
+    checks(add, "--checks")
+
+    update = command("update", "change a task; only the given keys change")
+    update.add_argument("id")
+    update.add_argument("--title")
+    update.add_argument("--append", help="add to the description; - reads stdin")
+    update.add_argument("--description", help="replace the description, needs --rev; - reads stdin")
+    update.add_argument("--rev", help="from get; refused if stale")
+    task_fields(update)
+    update.add_argument("--depends-add", action="append", help="repeatable")
+    update.add_argument("--depends-remove", action="append", help="repeatable")
+    update.add_argument("--commit", help="hash that finished it")
+    checks(update, "--add-checks")
+    update.add_argument("--check", nargs=2, action=_Once, metavar=("N", "STATUS"),
+                        help="set the status of check number N")
+    update.add_argument("--claim", type=_integer, help="minutes to hold; 0 frees")
+    update.add_argument("--confirm", action="store_true", help="clear 'assumed'")
+
+    overview = command("overview", "done, open, deferred, rejected and decisions")
+    overview.add_argument("--section", help="open, done, deferred, rejected, decisions or failed_checks")
+    paging(overview)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -62,6 +186,8 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("--root", default=".", help="where to look for the project")
     check.set_defaults(run=cmd_validate)
 
+    _add_tool_commands(commands)
+
     serve = commands.add_parser("mcp", help="run the MCP server (stdio)")
     serve.add_argument("--root", default=".", help="where to look for the project (default: current directory); "
                        "served only if the current directory is inside that project")
@@ -69,7 +195,15 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _utf8_output() -> None:
+    """Task texts are in any language; the encoding of the environment must not make output fail."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+
 def main(argv: list[str] | None = None) -> int:
+    _utf8_output()
     args = build_parser().parse_args(argv)
     try:
         return args.run(args)
