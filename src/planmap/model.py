@@ -32,7 +32,7 @@ TASK_KEYS = (
     "id", "title", "status", "parent", "depends_on", "value", "effort",
     "roi_reason", "created", "created_by", "closed", "closed_by", "commit", "basis", "source", "checks",
 )
-DECISION_KEYS = ("id", "title", "date")
+DECISION_KEYS = ("id", "title", "date", "source")
 
 
 def check_id(value: str) -> str:
@@ -196,6 +196,7 @@ class Decision:
     body: str = ""
     extra: list[str] = field(default_factory=list)
     rev: str = ""
+    source: list[str] = field(default_factory=list)
 
 
 def _read_entries(text: str, known: tuple[str, ...]):
@@ -266,8 +267,7 @@ def parse_task(text: str) -> Task:
             setattr(task, key, name or None)
         basis = _scalar(values, "basis")
         task.basis = check_choice(basis, BASES, "basis") if basis else None
-        if "source" in values:
-            task.source = [check_source(item) for item in fm.decode_list(*values["source"])]
+        task.source = _read_source(values)
         if "checks" in values:
             task.checks = [_parse_check(pairs) for pairs in fm.decode_maps(*values["checks"])]
     except ParseError:
@@ -275,6 +275,17 @@ def parse_task(text: str) -> Task:
     except PlanmapError as error:
         raise ParseError(str(error)) from None
     return task
+
+
+def _read_source(values) -> list[str]:
+    if "source" not in values:
+        return []
+    return [check_source(item) for item in fm.decode_list(*values["source"])]
+
+
+def _source_lines(source: list[str]) -> list[str]:
+    # A block list: a path may contain a comma, which the inline form cannot hold.
+    return ["source:", *(f"  - {fm.encode_scalar(item)}" for item in source)] if source else []
 
 
 def _parse_check(pairs: list[tuple[str, str]]) -> Check:
@@ -315,10 +326,7 @@ def serialize_task(task: Task) -> str:
         f"commit: {enc(task.commit)}",
         *([f"basis: {task.basis}"] if task.basis else []),
     ]
-    if task.source:
-        lines.append("source:")
-        # A block list: a path may contain a comma, which the inline form cannot hold.
-        lines.extend(f"  - {enc(item)}" for item in task.source)
+    lines.extend(_source_lines(task.source))
     if task.checks:
         lines.append("checks:")
         for check in task.checks:
@@ -341,6 +349,7 @@ def parse_decision(text: str) -> Decision:
             date=check_date(_required(values, "date"), "date"),
             body=body,
             extra=extra,
+            source=_read_source(values),
         )
     except ParseError:
         raise
@@ -354,6 +363,7 @@ def serialize_decision(decision: Decision) -> str:
         f"id: {fm.encode_scalar(decision.id)}",
         f"title: {fm.encode_scalar(decision.title)}",
         f"date: {decision.date}",
+        *_source_lines(decision.source),
     ]
     return _assemble(lines, decision.extra, decision.body)
 

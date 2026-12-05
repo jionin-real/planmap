@@ -224,7 +224,7 @@ def render_get(snapshot: Snapshot, record_id: str, body_offset: int = 0, me: str
     fields = (
         ("id", "title", "status", "parent", "depends_on", "value", "effort", "roi_reason",
          "created", "created_by", "closed", "closed_by", "commit", "basis", "source")
-        if is_task else ("id", "title", "date")
+        if is_task else ("id", "title", "date", "source")
     )
     out = []
     for name in fields:

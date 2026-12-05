@@ -6,7 +6,7 @@ import unittest
 
 from tests.helpers import ProjectCase
 
-from planmap import importer
+from planmap import importer, sources
 from planmap.cli import main
 from planmap.validate import validate
 
@@ -75,13 +75,23 @@ PLAIN = """# Выдуманный план
 """
 
 
+def named(case, text):
+    """A checker with one named source, 'original.md' of the project."""
+    path = case.root / "original.md"
+    path.write_text(text, encoding="utf-8")
+    return sources.Checker(case.root, [sources.read(case.root, str(path))])
+
+
+NUMBERED = "".join(f"строка {n}\n" for n in range(1, 8))  # for the bare numbers of CONVERTED
+
+
 class IntermediateTest(ProjectCase):
     def plan(self, text):
         return importer.plan(importer.parse(text), self.project.load())
 
     def test_full_record(self):
         parsed = importer.parse(CONVERTED)
-        result = importer.write(self.project, parsed, skip_invalid=False)
+        result = importer.write(self.project, parsed, False, named(self, NUMBERED))
         self.assertEqual(result.invalid, [])
         self.assertEqual(len(result.ready), 5)
         self.assertEqual(parsed.unrecognized, [])
@@ -107,10 +117,11 @@ class IntermediateTest(ProjectCase):
         self.assertEqual(self.project.load().names, set())
 
     def test_second_run_is_idempotent_and_never_overwrites(self):
-        importer.write(self.project, importer.parse(CONVERTED), False)
+        checker = named(self, NUMBERED)
+        importer.write(self.project, importer.parse(CONVERTED), False, checker)
         (self.root / ".planmap/tasks/T-104.md").write_text(
             "---\nid: T-104\ntitle: изменено руками\nstatus: idea\n---\n", encoding="utf-8")
-        result = importer.write(self.project, importer.parse(CONVERTED), False)
+        result = importer.write(self.project, importer.parse(CONVERTED), False, checker)
         self.assertEqual((len(result.ready), len(result.skipped)), (0, 5))
         self.assertEqual(self.project.load().task("T-104").title, "изменено руками")
 
@@ -222,24 +233,29 @@ class ReconcileTest(ProjectCase):
 - [ ] Потерянный пункт про уведомления
 """
 
+    def reconcile(self, converted, original):
+        checker = named(self, original)
+        result = importer.plan(importer.parse(converted), self.project.load(), checker)
+        # Every word shaped like a numbered id counts: the original marks none.
+        recon, = importer.reconcile(result, self.project.load(), checker, importer.DEFAULT_ID_PATTERN)
+        return result, recon
+
     def test_report_shows_what_is_missing(self):
-        result = importer.plan(importer.parse(CONVERTED), self.project.load())
-        recon = importer.reconcile(result, self.project.load(), self.ORIGINAL)
+        result, recon = self.reconcile(CONVERTED, self.ORIGINAL)
         self.assertEqual((recon.ids_total, recon.ids_missing), (2, [(7, "T-999")]))
         self.assertEqual(recon.items_total, 2)
         self.assertEqual(recon.items_missing, [(9, "Потерянный пункт про уведомления")])
         self.assertEqual([n for n, _ in recon.lines_uncovered], [2, 7, 8, 9])
-        text = importer.report(result, False, recon)
+        text = importer.report(result, False, [recon])
         self.assertIn("missing: 1", text)
         self.assertIn("T-999", text)
 
     def test_invalid_entries_count_as_missing(self):
         converted = "<!-- planmap-import v1 -->\n## task: T-5 | x\nstatus: wat\n"
-        result = importer.plan(importer.parse(converted), self.project.load())
-        recon = importer.reconcile(result, self.project.load(), "T-5 сделать x")
+        result, recon = self.reconcile(converted, "T-5 сделать x")
         self.assertEqual(len(recon.ids_missing), 1)
         self.assertIsNone(recon.lines_total)
-        self.assertIn("impossible", importer.report(result, False, recon))
+        self.assertIn("impossible", importer.report(result, False, [recon]))
 
 
 class CommandTest(ProjectCase):
@@ -252,11 +268,13 @@ class CommandTest(ProjectCase):
     def test_preview_then_write_then_validate(self):
         source = self.root / "plan.md"
         source.write_text(CONVERTED, encoding="utf-8")
-        code, out = self.run_cli("import", str(source))
+        original = self.root / "original.md"
+        original.write_text(NUMBERED, encoding="utf-8")
+        code, out = self.run_cli("import", str(source), "--source", str(original))
         self.assertEqual(code, 0, out)
         self.assertIn("preview", out)
         self.assertEqual(self.project.load().names, set())
-        code, out = self.run_cli("import", str(source), "--write")
+        code, out = self.run_cli("import", str(source), "--source", str(original), "--write")
         self.assertIn("Files written: 5", out)
         code, out = self.run_cli("validate")
         self.assertEqual(code, 0, out)

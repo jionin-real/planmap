@@ -176,9 +176,9 @@ def build_parser() -> argparse.ArgumentParser:
     imp.add_argument("--skip-invalid", action="store_true",
                      help="write the valid records, skipping the ones with errors")
     imp.add_argument("--status", choices=STATUSES, default="idea", help="status for records that state none")
-    imp.add_argument("--source", help="original plan to reconcile with")
-    imp.add_argument("--id-pattern", default=importer.DEFAULT_ID_PATTERN,
-                     help="regular expression of ids in the original plan")
+    imp.add_argument("--source", action="append",
+                     help="original plan: verifies 'source' references and is reconciled with; repeatable")
+    imp.add_argument("--id-pattern", help="regular expression of ids in the sources; every match counts")
     imp.add_argument("--root", default=".", help="where to look for the project")
     imp.set_defaults(run=cmd_import)
 
