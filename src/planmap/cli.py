@@ -6,7 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from . import __version__, store
+from . import __version__, mcp, store
 from .errors import PlanmapError
 
 
@@ -22,6 +22,11 @@ def cmd_init(args) -> int:
     return 0
 
 
+def cmd_mcp(args) -> int:
+    mcp.serve(Path(args.root))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="planmap", description="План разработки в файлах репозитория.")
     parser.add_argument("--version", action="version", version=f"planmap {__version__}")
@@ -30,6 +35,10 @@ def build_parser() -> argparse.ArgumentParser:
     init = commands.add_parser("init", help="создать .planmap/ в проекте")
     init.add_argument("--root", default=".", help="корень проекта (по умолчанию текущая папка)")
     init.set_defaults(run=cmd_init)
+
+    server = commands.add_parser("mcp", help="запустить MCP-сервер (stdio)")
+    server.add_argument("--root", default=".", help="откуда искать проект (по умолчанию текущая папка)")
+    server.set_defaults(run=cmd_mcp)
     return parser
 
 

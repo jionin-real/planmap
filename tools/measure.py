@@ -1,0 +1,142 @@
+"""Measure what a chat pays: tool definitions plus `next` and `search` answers.
+
+Builds a throwaway project of invented tasks. No tokenizer for Claude is
+available offline, so characters are counted exactly and tokens are estimated
+with two rates; the pessimistic one is the figure to compare with the budget.
+
+    python3 tools/measure.py [--tasks 500] [--keep DIR] [--dump FILE]
+"""
+
+import argparse
+import datetime as dt
+import random
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+
+from planmap import mcp, store  # noqa: E402
+from planmap.model import Check, Decision, Task  # noqa: E402
+
+BUDGET = 3000
+VERBS = ["Добавить", "Переписать", "Ускорить", "Проверить", "Убрать", "Настроить", "Описать", "Исправить"]
+OBJECTS = ["экспорт отчётов", "кэш изображений", "форму входа", "поиск по каталогу", "очередь писем",
+           "тёмную тему", "загрузку библиотек", "расчёт скидок", "журнал ошибок", "мобильное меню"]
+PLACES = ["в личном кабинете", "для администратора", "на главной странице", "в мобильной версии",
+          "при медленной сети", "для новых пользователей", "в еженедельной сводке"]
+
+
+def build(root: Path, count: int, seed: int = 1) -> None:
+    rng = random.Random(seed)
+    store.init(root)
+    project = store.Project(root)
+    ids, taken = [], set()
+    for index in range(count):
+        task_id = store.new_id("T", taken)
+        taken.add(task_id.casefold())
+        status = rng.choices(
+            ["idea", "approved", "in_progress", "done", "deferred", "rejected"], [20, 30, 3, 37, 6, 4]
+        )[0]
+        task = Task(
+            id=task_id,
+            title=f"{rng.choice(VERBS)} {rng.choice(OBJECTS)} {rng.choice(PLACES)} (вариант {index})",
+            status=status, value=rng.randint(1, 5), effort=rng.choice("SML"),
+            roi_reason="Выдуманная причина для замера", created="2026-01-01",
+            body="Выдуманное описание. " * rng.randint(1, 30),
+        )
+        if ids and rng.random() < 0.4:
+            task.depends_on = rng.sample(ids, min(len(ids), rng.randint(1, 2)))
+        if ids and rng.random() < 0.3:
+            task.parent = rng.choice(ids[:20])
+            task.depends_on = [d for d in task.depends_on if d not in ids[:20]]
+        if status == "done" and rng.random() < 0.1:
+            task.checks = [Check(due="2026-01-15", do="Открыть страницу и посмотреть журнал ошибок",
+                                 expect="Новых записей об этой функции нет")]
+        ids.append(task_id)
+        project.save(task, create=True)
+    for n in range(30):
+        project.save(Decision(id=f"D-{n:03d}A", title=f"Выдуманное решение номер {n}",
+                              date="2026-01-02", body="Потому что."), create=True)
+
+
+def estimate(text: str) -> tuple[int, int]:
+    """(typical, pessimistic) token estimates."""
+    ascii_chars = sum(ch < "\x80" for ch in text)
+    other = len(text) - ascii_chars
+    typical = ascii_chars / 4 + other / 2.2
+    pessimistic = ascii_chars / 3 + other / 1.2
+    return round(typical), round(pessimistic)
+
+
+def ask(server, name, **arguments) -> str:
+    reply = server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                           "params": {"name": name, "arguments": arguments}})
+    assert not reply["result"]["isError"], reply
+    return reply["result"]["content"][0]["text"]
+
+
+def worst_case(root: Path) -> list[tuple[str, str]]:
+    """Every shown title is longer than the cut-off and entirely Cyrillic."""
+    store.init(root)
+    project = store.Project(root)
+    long = "щ" * 200
+    project.save(Task(id="T-ROOT", title=long, status="idea", created="2026-01-01"), create=True)
+    for index in range(60):
+        status = "in_progress" if index < 5 else "approved"
+        checks = [Check(due="2026-01-02", do=long, expect=long)] if index < 5 else []
+        # Ids sort before the others so that search shows blocked lines.
+        waits = ["T-ROOT", "T-B000", "T-B001"] if 5 <= index < 30 else []
+        project.save(Task(id=f"T-A{index:03d}", title=long, status=status, value=5, effort="M",
+                          parent="T-ROOT", depends_on=waits, checks=checks, created="2026-01-01"), create=True)
+    for name in ("T-B000", "T-B001"):
+        project.save(Task(id=name, title=long, status="approved", created="2026-01-01"), create=True)
+    server = mcp.Server(root)
+    return [("next, все названия предельные", ask(server, "next")),
+            ("search, все названия предельные", ask(server, "search", query="щ"))]
+
+
+def measure(root: Path) -> list[tuple[str, str]]:
+    server = mcp.Server(root)
+    listing = server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+    return [
+        ("tools/list (все 6 инструментов)", mcp.encode(listing["result"]["tools"])),
+        ("instructions сервера", mcp.INSTRUCTIONS),
+        ("next (по умолчанию, limit=10)", ask(server, "next")),
+        ("search 'экспорт отчётов' (limit=10)", ask(server, "search", query="экспорт отчётов")),
+    ]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--tasks", type=int, default=500)
+    parser.add_argument("--keep", help="build the sample project in this empty directory")
+    parser.add_argument("--dump", help="write the measured texts to this file")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(args.keep or temp)
+        build(root, args.tasks)
+        rows = measure(root)
+        started = dt.datetime.now()
+        ask(mcp.Server(root), "next")
+        elapsed = (dt.datetime.now() - started).total_seconds()
+    print(f"Задач: {args.tasks}. Один вызов next: {elapsed:.2f} с")
+    print(f"{'что':40} {'символов':>9} {'не-ASCII':>9} {'ток. обычн.':>12} {'ток. пессим.':>13}")
+    totals = [0, 0, 0, 0]
+    for name, text in rows:
+        values = [len(text), sum(ch >= "\x80" for ch in text), *estimate(text)]
+        totals = [a + b for a, b in zip(totals, values)]
+        print(f"{name:40} {values[0]:>9} {values[1]:>9} {values[2]:>12} {values[3]:>13}")
+    print(f"{'ИТОГО':40} {totals[0]:>9} {totals[1]:>9} {totals[2]:>12} {totals[3]:>13}")
+    print(f"Бюджет {BUDGET}: {'укладывается' if totals[3] <= BUDGET else 'НЕ укладывается'} по пессимистичной оценке")
+    with tempfile.TemporaryDirectory() as temp:
+        extreme = rows[:2] + worst_case(Path(temp))
+    top = sum(estimate(text)[1] for _, text in extreme)
+    print(f"Худший случай (все тексты длиннее обрезки и целиком кириллица): {top} по пессимистичной оценке")
+    if args.dump:
+        Path(args.dump).write_text("\n\n".join(f"=== {n}\n{t}" for n, t in rows), encoding="utf-8")
+    return 0 if totals[3] <= BUDGET else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
