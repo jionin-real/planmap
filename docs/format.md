@@ -114,8 +114,10 @@ Keys `id`, `title` (what was decided), `date`; the body says why.
 ## Actor
 
 Who acts: the environment variable `PLANMAP_ACTOR`. Without it the MCP server uses
-the client name from `initialize` (`mcp` if there is none), `#` and 4 random
-characters, chosen once per process; the CLI then has no actor. A name keeps
+the client name (`mcp` if there is none), `#` and 4 random characters; the name
+comes from `initialize`, or in protocol 2026-07-28 from each request. The random
+part is chosen once per process (in 2026-07-28, once per client name per process).
+The CLI then has no actor. A name keeps
 letters, digits and `._-@#+`; runs of whitespace become `-`; everything else is
 dropped; at most 40 characters (the client part at most 35). The operating system
 user name is never used, and no tool takes a name as an argument.

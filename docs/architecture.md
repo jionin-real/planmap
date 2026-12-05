@@ -57,13 +57,17 @@ Russian words remain only as recognized input (importer, similar).
   (`.github/workflows/test.yml`). System differences live only in `osfiles.py`.
 - Ids that Windows reserves for devices are refused everywhere. Files are read with
   LF or CRLF, with or without a byte order mark.
-- MCP versions 2024-11-05 to 2025-11-25 (with `initialize`). The 2026-07-28
-  revision removes that handshake; clients that speak only it cannot connect. P-06.
+- MCP over stdio, both eras in one process: versions 2024-11-05 to 2025-11-25 with
+  `initialize`, and the stateless 2026-07-28 revision (`server/discover`,
+  `tools/list`, `tools/call`, `subscriptions/listen`, which is acknowledged and
+  reports nothing). The request itself selects the era.
+- Clients checked, on Linux only: Claude Code 2.1.330 (2026-07-28) and codex-cli
+  0.160.0 (`initialize`).
 - Project root: nearest `.planmap/` from the working directory up to the repository
   root, or from `planmap mcp --root`. No `PLANMAP_ROOT`: a variable set in a shell
   profile would point agents of every project at one plan. Client variables such as
-  `CLAUDE_PROJECT_DIR` are used only if P-06 shows the working directory is not
-  enough, and only by a rule that cannot cross projects.
+  `CLAUDE_PROJECT_DIR` are not read: both checked clients start the server in the
+  folder they were launched from (measurements: [research.md](research.md)).
 
 ## Isolation
 
@@ -72,7 +76,8 @@ Russian words remain only as recognized input (importer, similar).
   the file system root are never a project: `init` refuses, an existing
   `.planmap/` there is ignored.
 - Outside a project the server sends no instructions, lists no tools and refuses
-  calls. The project is looked up on every request.
+  calls. The project is looked up on every request. Both protocol eras follow the
+  same rules.
 - A server process serves one project: once found, it accepts no other.
 - With `--root`, the plan is served only to a process working at or below that
   project's root.
