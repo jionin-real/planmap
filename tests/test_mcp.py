@@ -7,9 +7,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tests.helpers import SRC, ProjectCase
+from tests.helpers import MODERN, SRC, ProjectCase, modern
 
-from planmap import query, server
+from planmap import __version__, query, server
 from planmap.model import Check, Decision
 
 
@@ -54,6 +54,126 @@ class ProtocolTest(ServerCase):
             (Path(empty) / ".git").mkdir()
             self.server = server.Server(Path(empty))
             self.assertIn("planmap init", self.call("next", ok=False))
+
+
+SERVER = {"name": "planmap", "version": __version__}
+NAMES = ["next", "search", "get", "add", "update", "overview"]
+
+
+class OlderVersionsTest(ServerCase):
+    """The revisions with `initialize` get the same bytes as before revision 2026-07-28 was added."""
+
+    def line(self, method, params):
+        return server.encode(self.server.handle({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}))
+
+    def test_exact_replies(self):
+        for asked, answered in [(v, v) for v in server.PROTOCOL_VERSIONS] + [
+                (MODERN, "2025-11-25"), ("1999-01-01", "2025-11-25"), (None, "2025-11-25")]:
+            with self.subTest(asked=asked):
+                self.assertEqual(
+                    self.line("initialize", {"protocolVersion": asked}),
+                    '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"%s","capabilities":{"tools":{}},'
+                    '"serverInfo":{"name":"planmap","version":"%s"},"instructions":%s}}'
+                    % (answered, __version__, server.encode(server.INSTRUCTIONS)))
+                self.assertEqual(self.line("tools/list", {"_meta": {"progressToken": 1}}),
+                                 '{"jsonrpc":"2.0","id":1,"result":{"tools":%s}}' % server.encode(server.TOOLS))
+                self.assertEqual(self.line("ping", {}), '{"jsonrpc":"2.0","id":1,"result":{}}')
+
+
+class ModernTest(ServerCase):
+    def send(self, method, params=None, request_id=1):
+        return self.server.handle({"jsonrpc": "2.0", "id": request_id, "method": method,
+                                   "params": modern() if params is None else params})
+
+    def result(self, method, params=None):
+        result = self.send(method, params)["result"]
+        self.assertEqual(result.pop("resultType"), "complete")
+        self.assertEqual(result.pop("_meta"), {"io.modelcontextprotocol/serverInfo": SERVER})
+        return result
+
+    def code(self, method, params=None):
+        return self.send(method, params)["error"]["code"]
+
+    def tool(self, name, client="tester", ok=True, **arguments):
+        result = self.result("tools/call", modern(client, name=name, arguments=arguments))
+        self.assertIs(result["isError"], not ok, result)
+        return result["content"][0]["text"]
+
+    def holder(self, task_id):
+        return self.project.load().claims[task_id].holder
+
+    def test_discover_and_list(self):
+        self.assertEqual(self.result("server/discover"), {
+            "supportedVersions": [MODERN], "capabilities": {"tools": {}},
+            "instructions": server.INSTRUCTIONS, "ttlMs": 0, "cacheScope": "private"})
+        self.assertEqual(self.result("tools/list"), {"tools": server.TOOLS, "ttlMs": 0, "cacheScope": "private"})
+
+    def test_unsupported_version(self):
+        for version in ("1900-01-01", "2025-11-25", "2027-01-01"):
+            for method in ("server/discover", "tools/list", "tools/call", "no/such"):
+                with self.subTest(version=version, method=method):
+                    error = self.send(method, modern(version=version, name="add", arguments={"title": "t"}))["error"]
+                    self.assertEqual(error, {"code": -32022, "message": "Unsupported protocol version",
+                                             "data": {"supported": [MODERN], "requested": version}})
+        self.assertEqual(self.project.load().tasks, {})
+
+    def test_required_fields(self):
+        version, capabilities = server.META_VERSION, server.META_CAPABILITIES
+        for params in ({}, {"_meta": 1}, {"_meta": {}}, {"_meta": {version: MODERN}},
+                       {"_meta": {capabilities: {}}}, {"_meta": {version: 7, capabilities: {}}},
+                       {"_meta": {version: MODERN, capabilities: []}}):
+            with self.subTest(params=params):
+                self.assertEqual(self.code("server/discover", params), -32602)
+        self.assertEqual(self.code("tools/call", {"_meta": {version: MODERN}, "name": "next"}), -32602)
+        self.assertIn("result", self.send("server/discover", modern(client=None)))
+
+    def test_unknown_methods_and_tools(self):
+        for method in ("ping", "resources/list", "logging/setLevel", "no/such"):
+            with self.subTest(method=method):
+                self.assertEqual(self.code(method), -32601)
+        for name in ("drop", None, ["add"]):
+            with self.subTest(name=name):
+                self.assertEqual(self.code("tools/call", modern(name=name)), -32602)
+
+    def test_subscriptions_are_acknowledged_with_nothing(self):
+        ack = self.send("subscriptions/listen", modern(notifications={"toolsListChanged": True}), "sub")
+        self.assertEqual(ack, {"jsonrpc": "2.0", "method": "notifications/subscriptions/acknowledged", "params": {
+            "_meta": {"io.modelcontextprotocol/subscriptionId": "sub"}, "notifications": {}}})
+        self.send("subscriptions/listen", modern(notifications={}), 2)
+        self.assertIsNone(self.server.handle(
+            {"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": "sub"}}))
+        self.assertEqual(self.server.close(), [{"jsonrpc": "2.0", "id": 2, "result": {
+            "resultType": "complete", "_meta": {"io.modelcontextprotocol/subscriptionId": 2,
+                                                "io.modelcontextprotocol/serverInfo": SERVER}}}])
+        self.assertEqual(self.server.close(), [])
+        self.assertEqual(self.code("subscriptions/listen"), -32602)
+
+    def test_actor_comes_from_the_client_of_each_request(self):
+        os.environ.pop("PLANMAP_ACTOR", None)
+        for task_id, client in (("A", "alpha app"), ("B", "beta"), ("C", "alpha app"), ("D", None)):
+            self.tool("add", client, title=f"Задача номер {task_id}", id=task_id, status="in_progress", force=True)
+        suffix = r"#[0-9A-Z]{4}$"
+        self.assertRegex(self.holder("A"), "^alpha-app" + suffix)
+        self.assertRegex(self.holder("B"), "^beta" + suffix)
+        self.assertEqual(self.holder("C"), self.holder("A"))
+        self.assertRegex(self.holder("D"), "^mcp" + suffix)
+        self.assertIn("claimed by", self.tool("update", "beta", ok=False, id="A", status="done"))
+        self.tool("update", "alpha app", id="A", status="done")
+
+    def test_mixed_order(self):
+        os.environ.pop("PLANMAP_ACTOR", None)
+        legacy = {"name": "add", "arguments": {"title": "Первая по порядку", "id": "OLD", "status": "in_progress"}}
+        self.assertEqual(self.result("tools/list")["tools"], server.TOOLS)
+        self.tool("add", "newer", title="Задача новой эпохи", id="FRESH", status="in_progress")
+        self.assertEqual(self.send("initialize", {"protocolVersion": "2025-11-25",
+                                                  "clientInfo": {"name": "older"}})["result"]["protocolVersion"],
+                         "2025-11-25")
+        self.assertNotIn("resultType", self.send("tools/call", legacy)["result"])
+        self.assertTrue(self.holder("OLD").startswith("older#"), self.holder("OLD"))
+        self.tool("add", None, title="Ещё одна без имени", id="ANON", status="in_progress")
+        self.assertTrue(self.holder("ANON").startswith("mcp#"), "nothing is taken from initialize")
+        self.assertEqual(self.send("ping", {})["result"], {})
+        self.assertEqual(self.code("ping"), -32601)
 
 
 class ToolFlowTest(ServerCase):
@@ -252,6 +372,28 @@ class NextSmallLimitTest(ServerCase):
 
 
 class StdioTest(ProjectCase):
+    def test_real_process_of_revision_2026_07_28(self):
+        messages = [
+            ("server/discover", modern()),
+            ("tools/list", modern()),
+            ("subscriptions/listen", modern(notifications={"toolsListChanged": True})),
+            ("tools/call", modern(name="add", arguments={"title": "Проверка по stdio", "id": "S"})),
+            ("tools/call", modern(name="get", arguments={"id": "S"})),
+        ]
+        lines = [json.dumps({"jsonrpc": "2.0", "id": n, "method": method, "params": params}, ensure_ascii=False)
+                 for n, (method, params) in enumerate(messages, 1)]
+        environment = {**os.environ, "PYTHONPATH": str(SRC), "LANG": "C", "LC_ALL": "C"}
+        run = subprocess.run([sys.executable, "-m", "planmap", "mcp"], cwd=self.root, env=environment,
+                             input=("\n".join(lines) + "\n").encode(), capture_output=True, timeout=30)
+        self.assertEqual((run.returncode, run.stderr), (0, b""))
+        discover, listing, ack, added, got, closed = [json.loads(line) for line in run.stdout.splitlines()]
+        self.assertEqual(discover["result"]["supportedVersions"], [MODERN])
+        self.assertEqual([tool["name"] for tool in listing["result"]["tools"]], NAMES)
+        self.assertEqual(ack["method"], "notifications/subscriptions/acknowledged")
+        self.assertEqual(added["result"]["content"][0]["text"], "created S")
+        self.assertIn("Проверка по stdio", got["result"]["content"][0]["text"])
+        self.assertEqual((closed["id"], closed["result"]["resultType"]), (3, "complete"))
+
     def test_real_process(self):
         messages = [
             {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}},
