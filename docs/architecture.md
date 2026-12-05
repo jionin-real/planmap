@@ -4,28 +4,29 @@
 
 `src/planmap/`, no third-party dependencies.
 
-| Module now | After P-02 | Responsibility |
-|---|---|---|
-| `model.py` | same | Task, Decision, Check; field validation; file mapping |
-| `frontmatter.py` | same | the YAML subset: parse and encode |
-| `store.py` | same | find the project, read and write files, lock, ids |
-| `graph.py` | same | blockers, readiness, cycles, ordering, due checks |
-| `ops.py` | same | changes: add task, add decision, update |
-| `views.py` | `query.py` | text answers: next, search, get, overview |
-| `similar.py` | same | similar-title detection (used by ops, views, importer) |
-| `importer.py` | same | parse input, plan, write, reconcile, report |
-| `validate.py` | same | consistency of files and graph |
-| `errors.py` | same | error types |
-| `mcp.py` | `server.py` | MCP over stdio |
-| `cli.py` | same | command line |
-
-Known debt for P-02: `mcp.py` formats some answers itself (`_add`, `_update`) and
-`cli.py` orchestrates import and formats `validate`. CLI messages are partly Russian.
+| Module | Responsibility |
+|---|---|
+| `model.py` | Task, Decision, Check; field validation; file mapping |
+| `frontmatter.py` | the YAML subset: parse and encode |
+| `store.py` | find and create the project, read and write files, lock, ids |
+| `graph.py` | blockers, readiness, cycles, ordering, due checks |
+| `ops.py` | changes: add task, add decision, update; replies to a change |
+| `query.py` | all text answers of the tools, paging |
+| `similar.py` | similar-title detection (used by ops, query, importer) |
+| `importer.py` | parse input, plan, write, reconcile, report, the whole import run |
+| `validate.py` | consistency of files and graph, its report |
+| `errors.py` | error types |
+| `server.py` | MCP over stdio: protocol, tool definitions, argument checks, dispatch |
+| `cli.py` | arguments, one call per command, print, exit code |
 
 ## Flow
 
-    mcp / cli  ->  ops (changes) or views (reads)  ->  store  ->  .planmap/
-                          graph, similar, model are shared
+    server / cli  ->  ops (changes) or query (reads)  ->  store  ->  .planmap/
+                      ops  ->  query, only to word the reply to a change
+                      graph, similar, model are shared
+
+`query.py` must not import `ops.py`. Tool output and CLI messages are English;
+Russian words remain only as recognized input (importer, similar).
 
 ## Invariants
 

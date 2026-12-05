@@ -15,7 +15,6 @@ docs/decisions.md, docs/plan.md.
 
 ## Code
 - `server.py` is MCP only, `cli.py` is the command line only: no logic in either.
-  (Until task P-02 is merged, `server.py` is `mcp.py` and `query.py` is `views.py`.)
 - Files in `.planmap/` are the only source of truth. Read and write only inside it;
   the exception is `import`, which reads files the user names.
 - No third-party dependencies without the user's explicit yes. No network, no LLM calls.
