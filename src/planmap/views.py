@@ -62,12 +62,29 @@ def page(lines: list[str], limit: int, offset: int) -> tuple[list[str], str]:
     return shown, footer
 
 
+def _first_page_quotas(sections: dict[str, list[str]], limit: int) -> dict[str, int]:
+    """Rows per section of `next`: one each first (ready matters most), then the rest in order."""
+    quotas = dict.fromkeys(sections, 0)
+    room = limit
+    for name in ("ready", "checks", "in_progress"):
+        if sections[name] and room:
+            quotas[name] = 1
+            room -= 1
+    for name, lines in sections.items():
+        cap = len(lines) if name == "ready" else min(HEAD_QUOTA, len(lines))
+        extra = min(cap - quotas[name], room)
+        quotas[name] += extra
+        room -= extra
+    return quotas
+
+
 def render_next(snapshot: Snapshot, today: dt.date, section: str | None = None,
                 limit: int = DEFAULT_LIMIT, offset: int = 0) -> str:
     """Due checks, work in progress and ready tasks by ROI.
 
-    Without a section, checks and work in progress get a small quota so that a
-    backlog of overdue checks can never push ready tasks out of the answer.
+    Without a section, checks and work in progress get a small quota, and every
+    non-empty section gets a row before any gets a second one, so that a backlog
+    of overdue checks can never push ready tasks out of the answer.
     """
     graph = Graph(snapshot)
     checks = []
@@ -94,16 +111,13 @@ def render_next(snapshot: Snapshot, today: dt.date, section: str | None = None,
         out.append(f"{headings[section]} ({len(sections[section])}):")
         return "\n".join(out + shown + ([footer] if footer else []))
 
-    room = limit
+    # A later page holds ready tasks only.
+    quotas = {"ready": limit} if offset else _first_page_quotas(sections, limit)
     for name, lines in sections.items():
-        if not lines:
+        if not lines or name not in quotas:
             continue
-        quota = room if name == "ready" else min(HEAD_QUOTA, room)
         start = offset if name == "ready" else 0
-        if name != "ready" and offset:
-            continue
-        shown = lines[start : start + quota]
-        room -= len(shown)
+        shown = lines[start : start + quotas[name]]
         out.append(f"{headings[name]} ({len(lines)}):")
         out.extend(shown)
         rest = len(lines) - start - len(shown)

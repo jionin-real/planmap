@@ -165,6 +165,8 @@ def update_task(project: store.Project, task_id: str, *, rev: str | None = None,
             task.body = f"{task.body}\n\n{addition}" if task.body else addition
         if "title" in fields:
             task.title = _title(fields["title"])
+        if fields.get("value") == 0:
+            fields["value"] = None  # only an update can clear; add_task rejects 0
         _apply_simple_fields(task, fields)
 
         structure_changed = False
