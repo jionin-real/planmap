@@ -15,12 +15,17 @@ CLAIM_MINUTES = 240  # taken by status=in_progress
 CLAIM_MAX_MINUTES = 7 * 24 * 60
 SUFFIX_LENGTH = 4
 ACTOR_VARIABLE = "PLANMAP_ACTOR"
+NO_CLAIM = f"no claim taken: set the environment variable {ACTOR_VARIABLE} to your name"
 
 
 class SimilarTitles(PlanmapError):
     def __init__(self, matches):
         self.matches = matches
         super().__init__("similar titles exist")
+
+
+class NotCreated(str):
+    """The reply of an add that created nothing, so a caller can tell it from success."""
 
 
 def today() -> dt.date:
@@ -130,6 +135,8 @@ def add_task(project: store.Project, title: str, *, task_id: str | None = None, 
              checks: list[dict] | None = None, force: bool = False, actor: str | None = None,
              **fields) -> Task:
     title = _title(title)
+    if fields.get("effort") == "":  # only an update can clear
+        model.check_choice("", tuple(model.EFFORTS), "effort")
     with project.lock():
         snapshot = project.load()
         if not force:
@@ -302,6 +309,7 @@ def add_reply(project: store.Project, title: str, *, kind: str = "task", force: 
               actor: str | None = None, **fields) -> str:
     """Create a task or a decision from the fields of one request."""
     record_id = fields.pop("id", None)
+    warnings = []
     try:
         if kind == "decision":
             extra = sorted(set(fields) - {"description"})
@@ -312,11 +320,15 @@ def add_reply(project: store.Project, title: str, *, kind: str = "task", force: 
             )
         else:
             record = add_task(project, title, task_id=record_id, force=force, actor=actor, **fields)
+            if record.status == "in_progress" and not actor:
+                warnings.append(NO_CLAIM)
     except SimilarTitles as found:
-        return query.render_similar(project.load(), found.matches, actor)
-    return query.render_created(record)
+        return NotCreated(query.render_similar(project.load(), found.matches, actor))
+    return query.render_created(record, warnings)
 
 
 def update_reply(project: store.Project, task_id: str, *, actor: str | None = None, **fields) -> str:
     task, warnings = update_task(project, task_id, actor=actor, **fields)
+    if fields.get("status") == "in_progress" and not actor:
+        warnings.append(NO_CLAIM)
     return query.render_updated(project.load(), task, warnings, actor)

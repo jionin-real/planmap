@@ -325,8 +325,12 @@ def render_overview(snapshot: Snapshot, today: dt.date, section: str | None = No
 # answers to changes and failures
 
 
-def render_created(record: Task | Decision) -> str:
-    return f"created {record.id}"
+def warning_lines(warnings) -> list[str]:
+    return [f"warning: {text}" for text in warnings]
+
+
+def render_created(record: Task | Decision, warnings=()) -> str:
+    return "\n".join([f"created {record.id}", *warning_lines(warnings)])
 
 
 def render_similar(snapshot: Snapshot, matches: list, me: str | None = None) -> str:
@@ -343,7 +347,7 @@ def render_updated(snapshot: Snapshot, task: Task, warnings: list[str], me: str 
     claim = graph.claim(task)
     if claim and not graph.foreign_claim(task):
         lines.append(f"claim: yours until {claim.until}")
-    return "\n".join(lines + [f"warning: {text}" for text in warnings])
+    return "\n".join(lines + warning_lines(warnings))
 
 
 def render_error(error: PlanmapError) -> str:
