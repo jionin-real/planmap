@@ -15,6 +15,7 @@
 | `similar.py` | similar-title detection (used by ops, query, importer) |
 | `importer.py` | parse input, plan, write, reconcile, report, the whole import run |
 | `validate.py` | consistency of files and graph, its report |
+| `osfiles.py` | what differs between systems: links and junctions, opening, replacing, locking |
 | `errors.py` | error types |
 | `server.py` | MCP over stdio: protocol, tool definitions, argument checks, dispatch |
 | `cli.py` | arguments, one call per command, print, exit code |
@@ -52,18 +53,22 @@ Russian words remain only as recognized input (importer, similar).
 
 ## Platforms and protocol (current state)
 
-- Linux only: `store.py` uses `fcntl`, `O_NOFOLLOW` and `O_NONBLOCK`, so Windows
-  fails at import. macOS is untested. Addressed by P-05.
+- Linux, Windows and macOS, Python 3.10 and 3.14, checked by CI
+  (`.github/workflows/test.yml`). System differences live only in `osfiles.py`.
+- Ids that Windows reserves for devices are refused everywhere. Files are read with
+  LF or CRLF, with or without a byte order mark.
 - MCP versions 2024-11-05 to 2025-11-25 (with `initialize`). The 2026-07-28
   revision removes that handshake; clients that speak only it cannot connect. P-06.
 - Project root: nearest `.planmap/` from the working directory up to the repository
-  root, or from `planmap mcp --root`. Planned order (P-06): `--root`,
-  `CLAUDE_PROJECT_DIR`, working directory. No `PLANMAP_ROOT`: a variable set in a
-  shell profile would point agents of every project at one plan.
+  root, or from `planmap mcp --root`. No `PLANMAP_ROOT`: a variable set in a shell
+  profile would point agents of every project at one plan. Client variables such as
+  `CLAUDE_PROJECT_DIR` are used only if P-06 shows the working directory is not
+  enough, and only by a rule that cannot cross projects.
 
 ## Isolation
 
-- The home directory (as the process environment names it), folders above it and
+- The home directory (as the process environment names it, however its path is
+  spelled), folders above it and
   the file system root are never a project: `init` refuses, an existing
   `.planmap/` there is ignored.
 - Outside a project the server sends no instructions, lists no tools and refuses
@@ -80,3 +85,5 @@ Russian words remain only as recognized input (importer, similar).
 `unittest` only; fixtures are invented. `tools/measure.py` builds 500 invented tasks
 and estimates tokens from character counts (not a real tokenizer);
 `tests/test_budget.py` enforces the pessimistic estimate.
+CI runs the tests, the budget and `tools/smoke.py` (clean install and a run of the
+installed program) on three systems.
