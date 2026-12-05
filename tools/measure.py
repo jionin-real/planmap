@@ -45,11 +45,12 @@ def build(root: Path, count: int, seed: int = 1) -> None:
             roi_reason="Выдуманная причина для замера", created="2026-01-01",
             body="Выдуманное описание. " * rng.randint(1, 30),
         )
-        if ids and rng.random() < 0.4:
-            task.depends_on = rng.sample(ids, min(len(ids), rng.randint(1, 2)))
-        if ids and rng.random() < 0.3:
+        # The first 20 tasks are groups: no links of their own, so no cycles can form.
+        leaves = ids[20:]
+        if leaves and rng.random() < 0.4:
+            task.depends_on = rng.sample(leaves, min(len(leaves), rng.randint(1, 2)))
+        if index >= 20 and rng.random() < 0.3:
             task.parent = rng.choice(ids[:20])
-            task.depends_on = [d for d in task.depends_on if d not in ids[:20]]
         if status == "done" and rng.random() < 0.1:
             task.checks = [Check(due="2026-01-15", do="Открыть страницу и посмотреть журнал ошибок",
                                  expect="Новых записей об этой функции нет")]

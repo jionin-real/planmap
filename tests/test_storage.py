@@ -64,6 +64,24 @@ class FormatTest(unittest.TestCase):
             self.assertIn(fragment, rewritten)
         self.assertEqual(model.parse_task(rewritten).depends_on, ["T-2"])
 
+    def test_comments_inside_blocks_do_not_move_data(self):
+        text = (
+            "---\nid: T-1\ntitle: x\nstatus: idea\ndepends_on:\n# у края\n  - T-2\n"
+            "  # с отступом\n  - T-3\nchecks:\n# про проверку\n  - due: 2026-01-01\n"
+            "    # внутри\n    do: открыть\n---\n"
+        )
+        task = model.parse_task(text)
+        self.assertEqual(task.depends_on, ["T-2", "T-3"])
+        self.assertEqual(task.checks[0].do, "открыть")
+        rewritten = model.serialize_task(task)
+        for comment in ("# у края", "# с отступом", "# про проверку", "# внутри"):
+            self.assertIn(comment, rewritten)
+        again = model.parse_task(rewritten)
+        self.assertEqual((again.depends_on, again.checks), (task.depends_on, task.checks))
+        if yaml:
+            data = yaml.safe_load(rewritten.split("\n---")[0].removeprefix("---\n"))
+            self.assertEqual(data["depends_on"], ["T-2", "T-3"])
+
     def test_hash_in_plain_value_is_not_dropped(self):
         task = model.parse_task("---\nid: T-1\ntitle: issue #5 broken\nstatus: idea\n---\n")
         self.assertEqual(task.title, "issue #5 broken")

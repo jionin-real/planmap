@@ -41,16 +41,19 @@ def has_conflict_markers(lines: list[str]) -> bool:
 def group_entries(lines: list[str]) -> list[tuple[str | None, str, list[str]]]:
     """Group lines into (key, inline value, following lines).
 
-    Entries with key None are comments or blank lines before the first key.
+    Entries with key None are comments written at the left edge. They do not
+    end the block of the key above them.
     """
     entries: list[tuple[str | None, str, list[str]]] = []
+    block: list[str] | None = None  # lines of the latest key
     for line in lines:
         match = KEY_LINE.match(line)
         if match:
-            entries.append((match.group(1), match.group(2) or "", []))
+            block = []
+            entries.append((match.group(1), match.group(2) or "", block))
         elif not line.strip() or line[0] in " \t" or line.startswith("- ") or line == "-":
-            if entries:
-                entries[-1][2].append(line)
+            if block is not None:
+                block.append(line)
             elif line.strip():
                 raise ParseError(f"unexpected frontmatter line: {line.strip()[:60]!r}")
         elif line.startswith("#"):

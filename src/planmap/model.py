@@ -133,6 +133,8 @@ def _read_entries(text: str, known: tuple[str, ...]):
             if key in values:
                 raise ParseError(f"duplicate key '{key}'")
             values[key] = (inline, block)
+            # Known fields are rewritten from parsed data, so keep their comments aside.
+            extra.extend(line for line in block if line.lstrip().startswith("#"))
         else:
             extra.append(f"{key}: {inline}" if inline else f"{key}:")
             extra.extend(block)
