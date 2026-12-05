@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests.helpers import SRC
+from tests.helpers import SRC, WINDOWS, directory_link, home_environment, ignores_case
 
 from planmap import server, store
 from planmap.cli import main
@@ -47,7 +47,7 @@ class Isolated(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.base = Path(temp.name).resolve()
         self.home = self.folder("above/home")
-        environment = mock.patch.dict(os.environ, {"HOME": str(self.home)})
+        environment = mock.patch.dict(os.environ, home_environment(self.home))
         environment.start()
         self.addCleanup(environment.stop)
         os.environ.pop("PLANMAP_ACTOR", None)
@@ -135,18 +135,36 @@ class ForbiddenPlaceTest(Isolated):
 
     def test_links_are_resolved_before_comparing(self):
         link = self.base / "link-to-home"
-        link.symlink_to(self.home)
+        directory_link(self, link, self.home)
         self.assert_init_refused(link)
-        os.environ["HOME"] = str(link)
+        os.environ.update(home_environment(link))
         self.assert_init_refused(self.home)
         self.assert_init_refused(self.home.parent)
 
     def test_home_comes_from_the_environment(self):
         other = self.folder("elsewhere")
-        os.environ["HOME"] = str(other)
+        os.environ.update(home_environment(other))
         self.assert_init_refused(other)
         store.init_project(self.home)
         self.assertTrue((self.home / ".planmap").is_dir())
+
+    @unittest.skipUnless(WINDOWS, "USERPROFILE names the home directory only on Windows")
+    def test_the_windows_home_is_the_user_profile(self):
+        os.environ["HOME"] = str(self.folder("elsewhere"))
+        self.assert_init_refused(self.home)
+
+    def test_home_named_in_another_case(self):
+        if not ignores_case(self.base):
+            self.skipTest("case-sensitive file system")
+        for root in (self.base / "above/HOME", self.base / "ABOVE/Home", self.base / "ABOVE"):
+            with self.subTest(root=str(root)):
+                self.assert_init_refused(root)
+        self.plant(self.home)
+        before = tree(self.base)
+        self.serve(self.base / "above/HOME").assert_outside()
+        os.environ.update(home_environment(self.base / "ABOVE/HOME"))
+        self.serve(self.home).assert_outside()
+        self.assertEqual(tree(self.base), before)
 
     def check_ignored(self, owner):
         self.plant(owner)
@@ -219,9 +237,9 @@ class OutsideTest(Isolated):
 
     def test_damaged_or_newer_project_is_still_a_project(self):
         newer = self.plant(self.folder("newer"))
-        (newer / ".planmap/format").write_text("2\n")
+        (newer / ".planmap/format").write_text("2\n", encoding="utf-8")
         damaged = self.folder("damaged")
-        (damaged / ".planmap").write_text("not a directory")
+        (damaged / ".planmap").write_text("not a directory", encoding="utf-8")
         for project, reason in ((newer, "upgrade planmap"), (damaged, "must be a real directory")):
             with self.subTest(project=project.name):
                 before = tree(project)
@@ -236,7 +254,11 @@ class OutsideTest(Isolated):
         gone = self.folder("gone")
         process = self.serve(gone)
         process.result(*INITIALIZE)
-        gone.rmdir()
+        if WINDOWS:  # the system keeps the folder, so the server cannot lose it
+            with self.assertRaises(OSError):
+                gone.rmdir()
+        else:
+            gone.rmdir()
         process.assert_outside()
 
 
@@ -289,7 +311,7 @@ class RootOptionTest(Isolated):
     def test_served_from_inside_the_project(self):
         project = self.plant(self.folder("app"))
         link = self.base / "link"
-        link.symlink_to(self.folder("app/src"))
+        directory_link(self, link, self.folder("app/src"))
         for cwd, root in ((project, project), (self.base / "app/src", project), (link, project),
                           (project, self.base / "app/src")):
             with self.subTest(cwd=str(cwd), root=str(root)):
@@ -297,11 +319,18 @@ class RootOptionTest(Isolated):
                 self.assertEqual(process.tools(), NAMES)
                 self.assertIn("A approved", process.call("search"))
 
+    def test_root_named_in_another_case(self):
+        if not ignores_case(self.base):
+            self.skipTest("case-sensitive file system")
+        project = self.plant(self.folder("app"))
+        process = self.serve(project, "--root", str(self.base / "APP"))
+        self.assertIn("A approved", process.call("search"))
+
     def test_nothing_from_outside_the_project(self):
         project = self.plant(self.folder("app"))
         neighbour = self.plant(self.folder("application"), "OTHER")
         leaving = self.folder("app") / "leaving"
-        leaving.symlink_to(self.folder("empty"))
+        directory_link(self, leaving, self.folder("empty"))
         before = tree(self.base)
         for cwd in (self.base, self.folder("empty"), neighbour, leaving):
             with self.subTest(cwd=cwd.name):
@@ -326,7 +355,7 @@ class NothingElsewhereTest(Isolated):
         deep = self.folder("app/src")
         plan = project / "plan.md"
         plan.write_text("- Первый пункт\n", encoding="utf-8")
-        os.environ["TMPDIR"] = str(self.folder("tmp"))
+        os.environ.update(dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(self.folder("tmp"))))
         for name in ("XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"):
             os.environ.pop(name, None)
         before = tree(self.base)

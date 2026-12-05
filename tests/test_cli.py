@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests.helpers import SRC, ProjectCase
+from tests.helpers import ROOT_USER, SRC, WINDOWS, ProjectCase, home_environment, symlink
 
 from planmap import cli, ops, server
 from planmap.errors import PlanmapError
@@ -70,9 +70,11 @@ class CliCase(ProjectCase):
         environment = {**os.environ, "PYTHONPATH": str(SRC), "PYTHONDONTWRITEBYTECODE": "1"}
         environment.pop("PLANMAP_ACTOR", None)
         environment.pop("PYTHONIOENCODING", None)
-        for key, value in (("PLANMAP_ACTOR", actor), ("PYTHONIOENCODING", encoding), ("HOME", home)):
+        for key, value in (("PLANMAP_ACTOR", actor), ("PYTHONIOENCODING", encoding)):
             if value is not None:
                 environment[key] = str(value)
+        if home is not None:
+            environment.update(home_environment(home))
         done = subprocess.run(
             [sys.executable, "-m", "planmap", *arguments], input=stdin, capture_output=True,
             cwd=cwd or root or self.root, env=environment, timeout=60,
@@ -287,7 +289,20 @@ class ExitCodesTest(CliCase):
     def test_input_that_is_not_utf8(self):
         self.refused("add", "Новая", "--description", "-", stdin=b"\xff\xfe", message="not valid UTF-8")
 
-    @unittest.skipIf(os.geteuid() == 0, "root writes regardless of permissions")
+    @unittest.skipUnless(WINDOWS, "elsewhere a read-only file can be replaced; see the test of permissions")
+    def test_a_read_only_task_file_is_not_replaced(self):
+        self.put("A", status="approved")
+        path = self.root / ".planmap/tasks/A.md"
+        path.chmod(0o444)
+        self.addCleanup(path.chmod, 0o666)
+        (self.root / ".planmap" / "claims").mkdir()
+        for arguments in (["update", "A", "--title", "Другое"], ["update", "A", "--status", "in_progress"]):
+            with self.subTest(arguments=arguments):
+                self.assertTrue(self.refused(*arguments).startswith("error: "))
+        self.assertEqual(list((self.root / ".planmap" / "claims").glob("*")), [])
+
+    @unittest.skipIf(WINDOWS, "Windows folders ignore permission bits; see the test of a read-only task file")
+    @unittest.skipIf(ROOT_USER, "root writes regardless of permissions")
     def test_no_permission_to_write(self):
         self.put("A")
         (self.root / ".planmap" / "claims").mkdir()  # an empty folder may be left by a refused claim
@@ -415,7 +430,7 @@ class IsolationTest(CliCase):
 
     def test_a_loop_of_links_as_root(self):
         loop = self.base / "loop"
-        loop.symlink_to(loop)
+        symlink(self, loop, loop)
         code, out, err = self.run_cli("next", "--root", str(loop), cwd=self.base / "outside")
         self.assertEqual((code, out), (2, ""))
         self.assertTrue(err.startswith("error: "), err)

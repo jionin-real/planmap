@@ -196,10 +196,13 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _utf8_output() -> None:
-    """Task texts are in any language; the encoding of the environment must not make output fail."""
+    """Task texts are in any language; the encoding of the environment must not make output fail.
+
+    Lines end with LF everywhere, so the text is the one the MCP server sends.
+    """
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
-            stream.reconfigure(encoding="utf-8", errors="replace")
+            stream.reconfigure(encoding="utf-8", errors="replace", newline="\n")
 
 
 def main(argv: list[str] | None = None) -> int:

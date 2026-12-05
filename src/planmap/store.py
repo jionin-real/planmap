@@ -7,7 +7,6 @@ each operation.
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import hashlib
 import os
 import re
@@ -16,7 +15,7 @@ import stat
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import model
+from . import model, osfiles
 from .errors import ParseError, PlanmapError
 
 DIR_NAME = ".planmap"
@@ -58,8 +57,24 @@ def _cannot_be_project(directory: Path) -> bool:
     A plan there would be seen from every folder below. `directory` is resolved.
     The home directory is the one the environment of this process names.
     """
-    home = Path(os.path.expanduser("~")).resolve()
-    return directory == directory.parent or home.is_relative_to(directory)
+    home = Path(os.path.expanduser("~")).resolve()  # USERPROFILE on Windows, HOME elsewhere
+    return directory == directory.parent or _at_or_below(home, directory)
+
+
+def _at_or_below(path: Path, directory: Path) -> bool:
+    """Is `path` that directory or inside it? Both are resolved."""
+    return any(_same(step, directory) for step in (path, *path.parents))
+
+
+def _same(first: Path, second: Path) -> bool:
+    """One directory, however it is spelled: a file system may ignore letter case."""
+    if first == second:
+        return True
+    try:
+        one, other = os.stat(first), os.stat(second)
+    except OSError:
+        return False
+    return one.st_ino != 0 and os.path.samestat(one, other)  # 0: the file system gives no numbers
 
 
 def require_root(start: Path) -> Path:
@@ -91,7 +106,7 @@ class Binding:
         """Root of the project to serve now, or PlanmapError saying why there is none."""
         try:
             root = require_root(self.start)
-            if self.workdir is not None and not self.workdir.resolve().is_relative_to(root):
+            if self.workdir is not None and not _at_or_below(self.workdir.resolve(), root):
                 raise PlanmapError("the working directory is outside the project given by --root")
         except (OSError, RuntimeError) as error:  # a removed working directory, a loop of links
             raise PlanmapError(f"cannot look for a project: {error}") from None
@@ -205,7 +220,10 @@ class Project:
                 continue
             if not directory.is_dir():
                 continue
-            for path in sorted(directory.glob("*.md")):
+            # By name, and ".md" as written: Windows would sort and match ignoring case.
+            for path in sorted(directory.glob("*.md"), key=lambda item: item.name):
+                if not path.name.endswith(".md"):
+                    continue
                 name = self.relative(path)
                 key = path.stem.casefold()
                 snapshot.names.add(key)
@@ -228,7 +246,7 @@ class Project:
     def _load_claims(self, snapshot: Snapshot) -> None:
         try:
             directory = self.subdir(CLAIMS)
-            paths = sorted(directory.iterdir()) if directory.is_dir() else []
+            paths = sorted(directory.iterdir(), key=lambda item: item.name) if directory.is_dir() else []
         except (PlanmapError, OSError) as error:
             snapshot.claim_problems.append(Problem(f"{DIR_NAME}/{CLAIMS}", str(error)))
             return
@@ -238,10 +256,14 @@ class Project:
             try:
                 model.check_id(path.name)
                 snapshot.claims[path.name] = model.parse_claim(_read_text(path))
+            except FileNotFoundError:  # released while we were reading
+                continue
             except (PlanmapError, OSError, UnicodeDecodeError) as error:
                 snapshot.claim_problems.append(Problem(self.relative(path), str(error)))
 
     def read(self, kind: str, path: Path):
+        if model.is_device_name(path.stem):  # opening it on Windows could reach the device
+            raise ParseError(f"invalid id {path.stem!r}: Windows reserves this name for a device")
         text = _read_text(path)
         parse = model.parse_task if kind == "task" else model.parse_decision
         record = parse(text)
@@ -255,15 +277,14 @@ class Project:
     @contextlib.contextmanager
     def lock(self):
         """Serialise writers working on the same copy of the project."""
-        flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW
         try:
-            handle = os.open(self.base / ".lock", flags, 0o644)
+            handle = osfiles.open_lock(self.base / ".lock")
         except OSError as error:
             raise PlanmapError(f"cannot open lock file: {error.strerror}") from None
         try:
-            fcntl.flock(handle, fcntl.LOCK_EX)
-            _check_format(self.base)  # it may have been upgraded while we waited
-            yield
+            with osfiles.locked(handle):
+                _check_format(self.base)  # it may have been upgraded while we waited
+                yield
         finally:
             os.close(handle)
 
@@ -278,7 +299,7 @@ class Project:
         if create:
             self.create_file(path, text)
         else:
-            os.replace(self._write_temp(path, text), path)
+            self._replace(path, text)
         record.rev = revision(text)
 
     def prepare_claim(self, task_id: str) -> Path:
@@ -286,7 +307,7 @@ class Project:
         model.check_id(task_id)
         self._ignore_claims()
         path = self.subdir(CLAIMS, create=True) / task_id
-        if path.is_dir() and not path.is_symlink():
+        if path.is_dir() and not os.path.islink(path):
             raise PlanmapError(f"{self.relative(path)} is a directory")
         return path
 
@@ -311,16 +332,16 @@ class Project:
             temp = self._write_temp(path, model.serialize_claim(claim))
             if os.path.lexists(path):
                 aside = temp.with_suffix(".old.tmp")
-                os.rename(path, aside)
+                osfiles.rename(path, aside)
                 previous = aside
-            os.rename(temp, path)
+            osfiles.rename(temp, path)
         except OSError as error:
             with contextlib.suppress(OSError):
                 if previous:
-                    os.replace(previous, path)
+                    osfiles.replace(previous, path)
             with contextlib.suppress(OSError):
                 if temp:
-                    os.unlink(temp)
+                    osfiles.unlink(temp)
             raise PlanmapError(
                 f"cannot write the claim of {task_id} in {DIR_NAME}/: {error.strerror}; "
                 "the task was not written"
@@ -330,19 +351,19 @@ class Project:
         except BaseException:
             with contextlib.suppress(OSError):
                 if previous:
-                    os.replace(previous, path)
+                    osfiles.replace(previous, path)
                 else:
-                    os.unlink(path)
+                    osfiles.unlink(path)
             raise
         if previous:
             with contextlib.suppress(OSError):
-                os.unlink(previous)
+                osfiles.unlink(previous)
 
     def remove_claim(self, task_id: str) -> bool:
         """Delete the claim file, if any. False if something is there and stays."""
         model.check_id(task_id)
         try:
-            os.unlink(self.subdir(CLAIMS) / task_id)
+            osfiles.unlink(self.subdir(CLAIMS) / task_id)
         except FileNotFoundError:
             pass
         except (PlanmapError, OSError):
@@ -357,12 +378,12 @@ class Project:
             return
         try:
             text = _read_text(path)
-        except (PlanmapError, UnicodeDecodeError) as error:
+        except (PlanmapError, OSError, UnicodeDecodeError) as error:
             raise PlanmapError(f"{self.relative(path)}: {error}") from None
         if any(line.strip().strip("/") == CLAIMS for line in text.split("\n")):
             return
         separator = "" if not text or text.endswith("\n") else "\n"
-        os.replace(self._write_temp(path, f"{text}{separator}{CLAIMS}/\n"), path)
+        self._replace(path, f"{text}{separator}{CLAIMS}/\n")
 
     def create_file(self, path: Path, text: str) -> None:
         """Atomically create a file, never overwriting an existing one."""
@@ -375,14 +396,25 @@ class Project:
             except OSError:  # file system without hard links
                 if os.path.lexists(path):
                     raise PlanmapError(f"{self.relative(path)} already exists") from None
-                os.replace(temp, path)
+                osfiles.replace(temp, path)
         finally:
-            with contextlib.suppress(FileNotFoundError):
-                os.unlink(temp)
+            # The record is in place by now: a temporary file left over must not fail the call.
+            with contextlib.suppress(OSError):
+                osfiles.unlink(temp)
+
+    def _replace(self, path: Path, text: str) -> None:
+        """Atomically put `text` in place of a file; a failure leaves the file as it was."""
+        temp = self._write_temp(path, text)
+        try:
+            osfiles.replace(temp, path)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                osfiles.unlink(temp)
+            raise
 
     def _write_temp(self, path: Path, text: str) -> Path:
         temp = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
-        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL  # EXCL follows no link
         handle = os.open(temp, flags, 0o644)
         try:
             with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as stream:
@@ -391,7 +423,7 @@ class Project:
                 os.fsync(stream.fileno())
         except BaseException:
             with contextlib.suppress(OSError):
-                os.unlink(temp)
+                osfiles.unlink(temp)
             raise
         return temp
 
@@ -438,16 +470,19 @@ def _require_real_dir(path: Path) -> None:
         mode = os.lstat(path).st_mode
     except FileNotFoundError:
         raise PlanmapError(f"{path} does not exist; run 'planmap init'") from None
-    if not stat.S_ISDIR(mode):
+    if not stat.S_ISDIR(mode) or osfiles.is_link(path):
         raise PlanmapError(f"{path} must be a real directory, not a link or a file")
 
 
 def _read_text(path: Path) -> str:
+    """The text of a file of the plan, without a byte order mark."""
     try:
-        handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        handle = osfiles.open_read(path)
+    except osfiles.IsLink as error:
+        raise PlanmapError(error.strerror) from None
+    except FileNotFoundError:
+        raise
     except OSError as error:
-        if os.path.islink(path):
-            raise PlanmapError("symbolic links are not followed") from None
         raise PlanmapError(f"cannot read: {error.strerror}") from None
     with os.fdopen(handle, "rb") as stream:
         info = os.fstat(stream.fileno())
@@ -455,4 +490,4 @@ def _read_text(path: Path) -> str:
             raise PlanmapError("not a regular file")
         if info.st_size > MAX_FILE_BYTES:
             raise PlanmapError("file is larger than 1 MB")
-        return stream.read().decode("utf-8")
+        return stream.read().decode("utf-8-sig")

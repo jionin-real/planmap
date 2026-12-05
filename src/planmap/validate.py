@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from . import osfiles
 from .graph import Graph
 from .model import OPEN_STATUSES
 from .store import CLAIMS, DIR_NAME, FORMAT_NAME, KINDS, Project, Snapshot
@@ -49,7 +50,7 @@ def validate(project: Project) -> tuple[Snapshot, list[str], list[str]]:
             warnings.append(f"{DIR_NAME}/{path.name}: unexpected entry, planmap ignores it")
     for sub in KINDS.values():
         directory = project.base / sub
-        if directory.is_dir() and not directory.is_symlink():
+        if directory.is_dir() and not osfiles.is_link(directory):
             for path in sorted(directory.iterdir()):
                 if path.suffix != ".md" and path.name != ".gitkeep":
                     warnings.append(f"{project.relative(path)}: unexpected file, planmap ignores it")

@@ -153,6 +153,8 @@ def main() -> int:
     parser.add_argument("--keep", help="build the sample project in this empty directory")
     parser.add_argument("--dump", help="write the measured texts to this file")
     args = parser.parse_args()
+    if hasattr(sys.stdout, "reconfigure"):  # a row names a Cyrillic query; a Windows console may not
+        sys.stdout.reconfigure(encoding="utf-8")
     with tempfile.TemporaryDirectory() as temp:
         root = Path(args.keep or temp)
         build(root, args.tasks)

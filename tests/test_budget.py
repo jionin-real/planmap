@@ -1,5 +1,6 @@
 """Acceptance: on 500 tasks, tool definitions plus next and search fit 3000 tokens."""
 
+import os
 import subprocess
 import sys
 import tempfile
@@ -36,7 +37,8 @@ class BudgetTest(unittest.TestCase):
                 root, dump = Path(temp) / name, Path(temp) / f"{name}.txt"
                 root.mkdir()
                 run = subprocess.run([sys.executable, str(script), "--keep", str(root), "--dump", str(dump)],
-                                     capture_output=True, timeout=120)
+                                     capture_output=True, timeout=120,
+                                     env={**os.environ, "PYTHONIOENCODING": "cp1252"})  # a Windows pipe
                 self.assertEqual(run.returncode, 0, run.stderr)
                 files = {p.relative_to(root).as_posix(): p.read_bytes()
                          for p in root.rglob("*") if p.is_file()}

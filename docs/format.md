@@ -23,6 +23,10 @@ and the tool list still answer. The check is repeated under the writer lock.
 ## Ids
 
 `[A-Za-z0-9_.-]`, 1 to 64 characters, starting with a letter or digit, no `..`.
+A name Windows reserves for a device is refused on every system: `CON`, `PRN`,
+`AUX`, `NUL`, `COM0` to `COM9`, `LPT0` to `LPT9`, ignoring case, also with an
+extension (`nul.txt`): the part before the first dot decides. A file with such a
+name is reported and not opened.
 Unique across tasks and decisions ignoring case, equal to the file name, never
 changed or reused. Generated ids are `T-XXXX` / `D-XXXX` from
 `0123456789ABCDEFGHJKMNPQRSTVWXYZ`, with at least one letter.
@@ -95,6 +99,11 @@ Keys `id`, `title` (what was decided), `date`; the body says why.
 
 ## Reading rules
 
+- Every file of `.planmap/` is read with LF or CRLF line endings, with or without a
+  UTF-8 byte order mark. planmap writes LF without the mark; the one line it adds to
+  an existing `.gitignore` leaves the endings of the other lines as they are.
+- Symbolic links are never followed, and on Windows neither are junctions or any
+  other reparse points; this holds wherever this document says "symbolic link".
 - A subset of YAML: one-line scalars, `[a, b]` or `- a` lists, the `checks` block.
 - In an unquoted value `#` is part of the value.
 - Unknown keys are kept. Comments are kept, but comments inside a known block move
