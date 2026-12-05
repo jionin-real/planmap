@@ -124,7 +124,9 @@ shape, or a symbolic link, also counts as free; `planmap validate` warns about i
 and about a claim of a task that does not exist. Claims are written atomically under
 the writer lock, are not part of the task file and do not change its `rev`. Before
 writing one, planmap adds the line `claims/` to `.planmap/.gitignore` if it is
-missing, keeping the rest. They hold within one working copy only: other branches,
+missing, keeping the rest. If a claim cannot be written, `add` or `update` is
+refused and no task file is written; if the task cannot be written, the claim stays
+as it was. They hold within one working copy only: other branches,
 worktrees and machines do not see them. `import` takes none.
 
 - `add` or `update` with `status=in_progress` takes the claim for 240 minutes;

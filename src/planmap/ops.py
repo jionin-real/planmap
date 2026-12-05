@@ -153,10 +153,8 @@ def add_task(project: store.Project, title: str, *, task_id: str | None = None, 
             if other:
                 raise PlanmapError(f"{_claimed(task.id, other)}; use another id")
             claim = _claim_for(actor, CLAIM_MINUTES)
-            project.prepare_claim(task.id)
-        project.save(task, create=True)
-        if claim:
-            project.save_claim(task.id, claim)
+        with project.claiming(task.id, claim):
+            project.save(task, create=True)
     return task
 
 
@@ -284,13 +282,10 @@ def update_task(project: store.Project, task_id: str, *, rev: str | None = None,
             claim == 0 or (moves and task.status != "in_progress") or (takes and foreign is not None)
         )
 
-        if new_claim:
-            project.prepare_claim(task.id)
-        if model.serialize_task(task) != before:
-            project.save(task)
-        if new_claim:
-            project.save_claim(task.id, new_claim)
-        elif release and not project.remove_claim(task.id):
+        with project.claiming(task.id, new_claim):
+            if model.serialize_task(task) != before:
+                project.save(task)
+        if release and not project.remove_claim(task.id):
             warnings.append("the claim file could not be removed, run 'planmap validate'")
         if foreign:
             if touches_claim:

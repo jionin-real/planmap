@@ -20,6 +20,14 @@ from planmap import server, store  # noqa: E402
 from planmap.model import ACTOR_MAX, Check, Claim, Decision, Task  # noqa: E402
 
 BUDGET = 3000
+# Marks of the worst case: (assumed, claimed). A mark takes room from the title and its ASCII
+# letters cost less than Cyrillic ones, so which variant is worst has to be measured.
+VARIANTS = {
+    "no marks": (False, False),
+    "claimed": (False, True),
+    "assumed": (True, False),
+    "assumed and claimed": (True, True),
+}
 VERBS = ["Добавить", "Переписать", "Ускорить", "Проверить", "Убрать", "Настроить", "Описать", "Исправить"]
 OBJECTS = ["экспорт отчётов", "кэш изображений", "форму входа", "поиск по каталогу", "очередь писем",
            "тёмную тему", "загрузку библиотек", "расчёт скидок", "журнал ошибок", "мобильное меню"]
@@ -86,11 +94,11 @@ def ask(session, name, **arguments) -> str:
     return reply["result"]["content"][0]["text"]
 
 
-def worst_case(root: Path) -> list[tuple[str, str]]:
+def worst_case(root: Path, assumed: bool = False, claimed: bool = False) -> list[tuple[str, str]]:
     """Every shown title is longer than the cut-off and entirely Cyrillic.
 
-    Every task that can carry them is also assumed and claimed by someone else
-    under the longest allowed name, entirely Cyrillic too.
+    On request every task that can carry the mark is assumed, or claimed by
+    someone else under the longest allowed name, entirely Cyrillic too.
     """
     store.init(root)
     project = store.Project(root)
@@ -107,15 +115,25 @@ def worst_case(root: Path) -> list[tuple[str, str]]:
         marked = index < 30
         task = Task(id=f"T-A{index:03d}", title=long, status=status, value=5, effort="M",
                     parent="T-ROOT", depends_on=waits, checks=checks, created="2026-01-01",
-                    basis="assumed" if marked else None)
+                    basis="assumed" if assumed and marked else None)
         project.save(task, create=True)
-        if marked:
+        if claimed and marked:
             project.save_claim(task.id, held)
     for name in ("T-B000", "T-B001"):
         project.save(Task(id=name, title=long, status="approved", created="2026-01-01"), create=True)
     session = server.Server(root)
     return [("next, longest titles", ask(session, "next")),
             ("search, longest titles", ask(session, "search", query="щ"))]
+
+
+def worst_totals(fixed: list[tuple[str, str]]) -> dict[str, int]:
+    """Pessimistic estimate per variant: the fixed rows plus its longest answers."""
+    totals = {}
+    for name, marks in VARIANTS.items():
+        with tempfile.TemporaryDirectory() as temp:
+            rows = fixed + worst_case(Path(temp), *marks)
+        totals[name] = sum(estimate(text)[1] for _, text in rows)
+    return totals
 
 
 def measure(root: Path) -> list[tuple[str, str]]:
@@ -153,13 +171,15 @@ def main() -> int:
         print(f"{name:40} {values[0]:>9} {values[1]:>9} {values[2]:>12} {values[3]:>13}")
     print(f"{'TOTAL':40} {totals[0]:>9} {totals[1]:>9} {totals[2]:>12} {totals[3]:>13}")
     print(f"Budget {BUDGET}: {'fits' if totals[3] <= BUDGET else 'does NOT fit'} by the pessimistic estimate")
-    with tempfile.TemporaryDirectory() as temp:
-        extreme = rows[:2] + worst_case(Path(temp))
-    top = sum(estimate(text)[1] for _, text in extreme)
-    print(f"Worst case (all texts longer than the cut-off and entirely Cyrillic): {top} by the pessimistic estimate")
+    variants = worst_totals(rows[:2])
+    for name, total in variants.items():
+        print(f"  worst case, {name}: {total}")
+    top = max(variants.values())
+    print(f"Worst case (all texts longer than the cut-off and entirely Cyrillic), maximum of "
+          f"{len(variants)} variants: {top} by the pessimistic estimate")
     if args.dump:
         Path(args.dump).write_text("\n\n".join(f"=== {n}\n{t}" for n, t in rows), encoding="utf-8")
-    return 0 if totals[3] <= BUDGET else 1
+    return 0 if max(totals[3], top) <= BUDGET else 1
 
 
 if __name__ == "__main__":

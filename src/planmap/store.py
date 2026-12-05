@@ -228,8 +228,52 @@ class Project:
         return path
 
     def save_claim(self, task_id: str, claim: model.Claim) -> None:
-        path = self.prepare_claim(task_id)
-        os.replace(self._write_temp(path, model.serialize_claim(claim)), path)
+        with self.claiming(task_id, claim):
+            pass
+
+    @contextlib.contextmanager
+    def claiming(self, task_id: str, claim: model.Claim | None):
+        """Write the claim around a write of its task, so that one never lands without the other.
+
+        If the claim cannot be written, the body does not run. If the body fails,
+        whatever stood in place of the claim before is back; putting it back only
+        renames, so it works on a full disk too. None leaves claims alone.
+        """
+        if claim is None:
+            yield
+            return
+        temp = previous = None
+        try:
+            path = self.prepare_claim(task_id)
+            temp = self._write_temp(path, model.serialize_claim(claim))
+            if os.path.lexists(path):
+                aside = temp.with_suffix(".old.tmp")
+                os.rename(path, aside)
+                previous = aside
+            os.rename(temp, path)
+        except OSError as error:
+            with contextlib.suppress(OSError):
+                if previous:
+                    os.replace(previous, path)
+            with contextlib.suppress(OSError):
+                if temp:
+                    os.unlink(temp)
+            raise PlanmapError(
+                f"cannot write the claim of {task_id} in {DIR_NAME}/: {error.strerror}; "
+                "the task was not written"
+            ) from None
+        try:
+            yield
+        except BaseException:
+            with contextlib.suppress(OSError):
+                if previous:
+                    os.replace(previous, path)
+                else:
+                    os.unlink(path)
+            raise
+        if previous:
+            with contextlib.suppress(OSError):
+                os.unlink(previous)
 
     def remove_claim(self, task_id: str) -> bool:
         """Delete the claim file, if any. False if something is there and stays."""
@@ -277,10 +321,15 @@ class Project:
         temp = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
         handle = os.open(temp, flags, 0o644)
-        with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as stream:
-            stream.write(text)
-            stream.flush()
-            os.fsync(stream.fileno())
+        try:
+            with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as stream:
+                stream.write(text)
+                stream.flush()
+                os.fsync(stream.fileno())
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.unlink(temp)
+            raise
         return temp
 
 

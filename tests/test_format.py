@@ -2,6 +2,7 @@
 
 import contextlib
 import datetime as dt
+import errno
 import getpass
 import io
 import json
@@ -391,6 +392,92 @@ class ClaimTest(Case):
             ops.update_task(self.project, "A", claim=5)
         task = ops.add_task(self.project, "Без автора", status="done")
         self.assertEqual((task.created_by, task.closed_by), (None, None))
+
+
+class ClaimWriteFailureTest(Case):
+    def setUp(self):
+        super().setUp()
+        self.clock = Clock(self)
+        self.server.actor = "me#1"
+        self.claims = self.root / ".planmap/claims"
+
+    def entries(self):
+        return {p.name: p.read_bytes() for p in self.claims.iterdir()} if self.claims.is_dir() else {}
+
+    @unittest.skipIf(os.geteuid() == 0, "root ignores file permissions")
+    def test_unwritable_claims_refuse_and_leave_tasks_alone(self):
+        self.put("A", status="approved")
+        self.put("B", status="in_progress")
+        self.call("update", id="B", claim=30)
+        self.claims.chmod(0o500)
+        self.addCleanup(self.claims.chmod, 0o700)
+        tasks = self.root / ".planmap/tasks"
+        before = {p.name: p.read_bytes() for p in tasks.iterdir()}
+        held = self.entries()
+        calls = [
+            ("add", {"title": "Новая задача", "id": "NEW1", "status": "in_progress"}),
+            ("update", {"id": "A", "status": "in_progress"}),
+            ("update", {"id": "A", "status": "in_progress", "title": "не записывать"}),
+            ("update", {"id": "B", "claim": 60, "append": "не записывать"}),
+            ("update", {"id": "B", "claim": 60}),
+        ]
+        for name, arguments in calls:
+            with self.subTest(arguments):
+                answer = self.call(name, ok=False, **arguments)
+                self.assertIn("cannot write the claim", answer)
+                self.assertNotIn("internal failure", answer)
+                self.assertEqual({p.name: p.read_bytes() for p in tasks.iterdir()}, before)
+                self.assertEqual(self.entries(), held)
+
+    def failing_save(self):
+        full = OSError(errno.ENOSPC, "No space left on device")
+        return mock.patch.object(store.Project, "save", side_effect=full)
+
+    def test_failed_task_write_leaves_no_new_claim(self):
+        self.put("A", status="approved")
+        with self.failing_save():
+            with self.assertRaises(OSError):
+                ops.update_task(self.project, "A", status="in_progress", actor="me#1")
+            with self.assertRaises(OSError):
+                ops.add_task(self.project, "Новая задача", task_id="NEW1", status="in_progress", actor="me#1")
+        self.assertEqual(self.entries(), {})
+
+    def test_failed_task_write_keeps_the_previous_claim(self):
+        self.put("A", status="approved")
+        self.call("update", id="A", status="in_progress", claim=10)
+        before = self.entries()
+        self.clock.advance(5)
+        with self.failing_save():
+            for arguments in ({"claim": 600, "actor": "me#1"},
+                              {"status": "in_progress", "actor": "other", "force": True}):
+                with self.subTest(arguments), self.assertRaises(OSError):
+                    ops.update_task(self.project, "A", append="x", **arguments)
+                self.assertEqual(self.entries(), before)
+
+    def test_refused_task_write_keeps_even_an_unreadable_claim(self):
+        self.put("A", status="approved")
+        self.claims.mkdir()
+        (self.claims / "A").write_text("garbage")
+        with self.assertRaisesRegex(PlanmapError, "larger than"):
+            ops.update_task(self.project, "A", status="in_progress", actor="me#1",
+                            append="x" * (store.MAX_FILE_BYTES + 1))
+        self.assertEqual(self.entries(), {"A": b"garbage"})
+
+    def test_failed_claim_rename_restores_the_previous_one(self):
+        self.put("A", status="approved")
+        self.call("update", id="A", status="in_progress")
+        before, task = self.entries(), self.path("A").read_bytes()
+        rename = os.rename
+
+        def refuse_new(source, target):
+            if Path(target).name == "A":
+                raise PermissionError(errno.EPERM, "Operation not permitted")
+            rename(source, target)
+
+        with mock.patch.object(store.os, "rename", refuse_new):
+            answer = self.call("update", ok=False, id="A", claim=600, append="x")
+        self.assertIn("cannot write the claim", answer)
+        self.assertEqual((self.entries(), self.path("A").read_bytes()), (before, task))
 
 
 class AssumedTest(Case):
