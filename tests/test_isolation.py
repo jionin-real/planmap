@@ -390,11 +390,13 @@ class NothingElsewhereTest(Isolated):
         deep = self.folder("app/src")
         plan = project / "plan.md"
         plan.write_text("- Первый пункт\n", encoding="utf-8")
+        original = project / "original.md"  # the imported file cannot be its own source
+        original.write_text("- Первый пункт\n", encoding="utf-8")
         os.environ.update(dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(self.folder("tmp"))))
         for name in ("XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"):
             os.environ.pop(name, None)
         before = tree(self.base)
-        for arguments in (["init"], ["init"], ["import", str(plan), "--source", str(plan)],
+        for arguments in (["init"], ["init"], ["import", str(plan), "--source", str(original)],
                           ["import", str(plan), "--write"], ["validate"], ["--version"]):
             run = self.cli(project, *arguments)
             self.assertEqual(run.returncode, 0, run.stderr)
