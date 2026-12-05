@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 
-from . import model, similar, store
+from . import model, query, similar, store
 from .errors import PlanmapError
 from .graph import Graph
 from .model import CLOSED_STATUSES, STATUSES, Check, Decision, Task
@@ -143,6 +143,8 @@ def add_decision(project: store.Project, title: str, why: str, *, decision_id: s
 def update_task(project: store.Project, task_id: str, *, rev: str | None = None,
                 **fields) -> tuple[Task, list[str]]:
     """Change the named fields only. Returns the task and warnings."""
+    if not fields:
+        raise PlanmapError("nothing to change")
     warnings: list[str] = []
     with project.lock():
         snapshot = project.load()
@@ -209,3 +211,30 @@ def update_task(project: store.Project, task_id: str, *, rev: str | None = None,
         if model.serialize_task(task) != before:
             project.save(task)
     return task, warnings
+
+
+# changes that answer with text
+
+
+def add_reply(project: store.Project, title: str, *, kind: str = "task", force: bool = False,
+              **fields) -> str:
+    """Create a task or a decision from the fields of one request."""
+    record_id = fields.pop("id", None)
+    try:
+        if kind == "decision":
+            extra = sorted(set(fields) - {"description"})
+            if extra:
+                raise PlanmapError(f"a decision takes only title, description, id; got {', '.join(extra)}")
+            record = add_decision(
+                project, title, fields.get("description", ""), decision_id=record_id, force=force
+            )
+        else:
+            record = add_task(project, title, task_id=record_id, force=force, **fields)
+    except SimilarTitles as found:
+        return query.render_similar(project.load(), found.matches)
+    return query.render_created(record)
+
+
+def update_reply(project: store.Project, task_id: str, **fields) -> str:
+    task, warnings = update_task(project, task_id, **fields)
+    return query.render_updated(project.load(), task, warnings)

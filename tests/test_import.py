@@ -230,7 +230,7 @@ class ReconcileTest(ProjectCase):
         self.assertEqual(recon.items_missing, [(9, "Потерянный пункт про уведомления")])
         self.assertEqual([n for n, _ in recon.lines_uncovered], [2, 7, 8, 9])
         text = importer.report(result, False, recon)
-        self.assertIn("пропущено: 1", text)
+        self.assertIn("missing: 1", text)
         self.assertIn("T-999", text)
 
     def test_invalid_entries_count_as_missing(self):
@@ -239,7 +239,7 @@ class ReconcileTest(ProjectCase):
         recon = importer.reconcile(result, self.project.load(), "T-5 сделать x")
         self.assertEqual(len(recon.ids_missing), 1)
         self.assertIsNone(recon.lines_total)
-        self.assertIn("невозможна", importer.report(result, False, recon))
+        self.assertIn("impossible", importer.report(result, False, recon))
 
 
 class CommandTest(ProjectCase):
@@ -254,10 +254,10 @@ class CommandTest(ProjectCase):
         source.write_text(CONVERTED, encoding="utf-8")
         code, out = self.run_cli("import", str(source))
         self.assertEqual(code, 0, out)
-        self.assertIn("предпросмотр", out)
+        self.assertIn("preview", out)
         self.assertEqual(self.project.load().names, set())
         code, out = self.run_cli("import", str(source), "--write")
-        self.assertIn("Записано файлов: 5", out)
+        self.assertIn("Files written: 5", out)
         code, out = self.run_cli("validate")
         self.assertEqual(code, 0, out)
 
@@ -269,7 +269,7 @@ class CommandTest(ProjectCase):
         (self.root / ".planmap/notes.txt").write_text("x", encoding="utf-8")
         code, out = self.run_cli("validate")
         self.assertEqual(code, 1)
-        for fragment in ("cycle: ", "GONE", "NOPE", "conflict markers", "notes.txt", "ошибок: 4"):
+        for fragment in ("cycle: ", "GONE", "NOPE", "conflict markers", "notes.txt", "errors: 4"):
             self.assertIn(fragment, out)
 
 

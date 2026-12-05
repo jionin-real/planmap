@@ -48,3 +48,12 @@ def validate(project: Project) -> tuple[Snapshot, list[str], list[str]]:
                 if path.suffix != ".md" and path.name != ".gitkeep":
                     warnings.append(f"{project.relative(path)}: unexpected file, planmap ignores it")
     return snapshot, errors, warnings
+
+
+def report(project: Project) -> tuple[str, bool]:
+    """The text of `planmap validate` and whether errors were found."""
+    snapshot, errors, warnings = validate(project)
+    lines = [f"error: {text}" for text in errors] + [f"warning: {text}" for text in warnings]
+    lines.append(f"Tasks: {len(snapshot.tasks)}, decisions: {len(snapshot.decisions)}, "
+                 f"errors: {len(errors)}, warnings: {len(warnings)}")
+    return "\n".join(lines), bool(errors)

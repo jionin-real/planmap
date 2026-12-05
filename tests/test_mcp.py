@@ -9,14 +9,14 @@ from pathlib import Path
 
 from tests.helpers import SRC, ProjectCase
 
-from planmap import mcp, views
+from planmap import query, server
 from planmap.model import Check, Decision
 
 
 class ServerCase(ProjectCase):
     def setUp(self):
         super().setUp()
-        self.server = mcp.Server(self.root)
+        self.server = server.Server(self.root)
 
     def call(self, name, ok=True, **arguments):
         reply = self.server.handle({"jsonrpc": "2.0", "id": 7, "method": "tools/call",
@@ -33,7 +33,7 @@ class ProtocolTest(ServerCase):
         self.assertEqual(reply["result"]["protocolVersion"], "2025-06-18")
         reply = self.server.handle({"jsonrpc": "2.0", "id": 2, "method": "initialize",
                                     "params": {"protocolVersion": "1999-01-01"}})
-        self.assertEqual(reply["result"]["protocolVersion"], mcp.PROTOCOL_VERSIONS[-1])
+        self.assertEqual(reply["result"]["protocolVersion"], server.PROTOCOL_VERSIONS[-1])
         tools = self.server.handle({"jsonrpc": "2.0", "id": 3, "method": "tools/list"})["result"]["tools"]
         self.assertEqual([t["name"] for t in tools], ["next", "search", "get", "add", "update", "overview"])
 
@@ -52,7 +52,7 @@ class ProtocolTest(ServerCase):
     def test_outside_a_project(self):
         with tempfile.TemporaryDirectory() as empty:
             (Path(empty) / ".git").mkdir()
-            self.server = mcp.Server(Path(empty))
+            self.server = server.Server(Path(empty))
             self.assertIn("planmap init", self.call("next", ok=False))
 
 
@@ -107,7 +107,7 @@ class ToolFlowTest(ServerCase):
         self.assertIn("next section=ready offset=10", self.call("next"))
         self.assertIn("(11-20 of 25, next offset=20)", self.call("next", section="ready", offset=10))
         huge = self.call("search", limit=10_000)
-        self.assertLessEqual(len(huge.splitlines()), views.MAX_LIMIT + 1)
+        self.assertLessEqual(len(huge.splitlines()), query.MAX_LIMIT + 1)
 
     def test_overdue_checks_do_not_hide_ready_tasks(self):
         checks = [Check(due="2020-01-01", do=f"проверка {n}") for n in range(40)]
