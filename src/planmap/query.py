@@ -52,6 +52,13 @@ def problem_note(snapshot: Snapshot) -> list[str]:
     return [f"WARNING: {len(snapshot.problems)} unreadable file(s), not shown; run 'planmap validate'"]
 
 
+def clamp_limit(limit: int, offset: int) -> int:
+    """Refuse impossible paging; cut a too large limit down to the maximum."""
+    if limit < 1 or offset < 0:
+        raise PlanmapError("limit must be >= 1 and offset >= 0")
+    return min(limit, MAX_LIMIT)
+
+
 def page(lines: list[str], limit: int, offset: int) -> tuple[list[str], str]:
     shown = lines[offset : offset + limit]
     end = offset + len(shown)
@@ -86,6 +93,7 @@ def render_next(snapshot: Snapshot, today: dt.date, section: str | None = None,
     non-empty section gets a row before any gets a second one, so that a backlog
     of overdue checks can never push ready tasks out of the answer.
     """
+    limit = clamp_limit(limit, offset)
     graph = Graph(snapshot)
     checks = []
     for due in due_checks(snapshot, today):
@@ -144,6 +152,7 @@ def _search_score(record, words: list[str], query: str) -> int | None:
 
 def render_search(snapshot: Snapshot, query: str = "", status: str | None = None, parent: str | None = None,
                   limit: int = DEFAULT_LIMIT, offset: int = 0) -> str:
+    limit = clamp_limit(limit, offset)
     graph = Graph(snapshot)
     words = similar.normalize(query).split()
     records: list = list(snapshot.tasks.values())
@@ -174,6 +183,8 @@ def render_search(snapshot: Snapshot, query: str = "", status: str | None = None
 
 
 def render_get(snapshot: Snapshot, record_id: str, body_offset: int = 0) -> str:
+    if body_offset < 0:
+        raise PlanmapError("body_offset must be >= 0")
     key = record_id.casefold()
     record = snapshot.tasks.get(key) or snapshot.decisions.get(key)
     if record is None:
@@ -234,6 +245,7 @@ def render_get(snapshot: Snapshot, record_id: str, body_offset: int = 0) -> str:
 def render_overview(snapshot: Snapshot, today: dt.date, section: str | None = None,
                     limit: int = DEFAULT_LIMIT, offset: int = 0) -> str:
     """What is done, open, parked and decided: input for designing new tasks."""
+    limit = clamp_limit(limit, offset)
     graph = Graph(snapshot)
     tasks = list(snapshot.tasks.values())
 
@@ -274,3 +286,31 @@ def render_overview(snapshot: Snapshot, today: dt.date, section: str | None = No
             if len(lines) > limit:
                 out.append(f"(+{len(lines) - limit}: overview section={name} offset={limit})")
     return "\n".join(out)
+
+
+# answers to changes and failures
+
+
+def render_created(record: Task | Decision) -> str:
+    return f"created {record.id}"
+
+
+def render_similar(snapshot: Snapshot, matches: list) -> str:
+    """The refusal to create a record whose title resembles existing ones."""
+    graph = Graph(snapshot)
+    lines = [decision_line(m) if isinstance(m, Decision) else task_line(graph, m) for m in matches]
+    return "\n".join(["NOT created, similar titles exist:", *lines,
+                      "Update one of them, or repeat with force=true if this is different."])
+
+
+def render_updated(snapshot: Snapshot, task: Task, warnings: list[str]) -> str:
+    lines = [f"updated {task_line(Graph(snapshot), task)}", f"rev: {task.rev}"]
+    return "\n".join(lines + [f"warning: {text}" for text in warnings])
+
+
+def render_error(error: PlanmapError) -> str:
+    return f"error: {error}"
+
+
+def render_failure(error: Exception) -> str:
+    return f"error: internal failure: {type(error).__name__}: {error}"

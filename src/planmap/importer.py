@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from . import model, similar, store
 from .errors import PlanmapError
@@ -248,7 +249,7 @@ def _list_entry(text: str, number: int, default_status: str, parsed: Parsed) -> 
         if mark in "xX":
             status = "done"
         elif mark != " ":
-            extra = f"Отметка в исходном плане: [{mark}]"
+            extra = f"Checkbox in the original plan: [{mark}]"
             parsed.notes.append((number, f"unknown checkbox [{mark}], status set to {default_status}"))
     given = None
     found = ITEM_ID.match(text.strip())
@@ -597,12 +598,12 @@ def report(result: Plan, written: bool, recon: Reconciliation | None = None) -> 
     parsed = result.parsed
     tasks = sum(e.kind == "task" for e in parsed.entries)
     out = [
-        f"Формат: {parsed.format}",
-        f"Записей распознано: {len(parsed.entries)} (задач {tasks}, решений {len(parsed.entries) - tasks})",
-        f"  {'записано' if written else 'можно записать'}: {len(result.ready)}",
-        f"  пропущено, уже есть в плане: {len(result.skipped)}",
-        f"  с ошибками: {len(result.invalid)}",
-        f"Нераспознанных строк: {len(parsed.unrecognized)}",
+        f"Format: {parsed.format}",
+        f"Records recognized: {len(parsed.entries)} (tasks {tasks}, decisions {len(parsed.entries) - tasks})",
+        f"  {'written' if written else 'can be written'}: {len(result.ready)}",
+        f"  skipped, already in the plan: {len(result.skipped)}",
+        f"  with errors: {len(result.invalid)}",
+        f"Unrecognized lines: {len(parsed.unrecognized)}",
     ]
 
     def block(title: str, rows: list[str]):
@@ -611,36 +612,70 @@ def report(result: Plan, written: bool, recon: Reconciliation | None = None) -> 
             out.append(f"{title} ({len(rows)}):")
             out.extend(f"  {row}" for row in rows)
 
-    block("Записи" if written else "Предпросмотр записей", [
-        f"стр. {e.line}: {e.record.id if e.given_id else e.alias or 'новый id'} "
+    block("Records" if written else "Records preview", [
+        f"line {e.line}: {e.record.id if e.given_id else e.alias or 'new id'} "
         f"{getattr(e.record, 'status', 'decision')} {e.record.title}"
-        + (f" [в {e.parent_entry.title}]" if e.parent_entry else "")
+        + (f" [in {e.parent_entry.title}]" if e.parent_entry else "")
         for e in result.ready
     ])
-    block("С ошибками, не будут записаны" if not written else "С ошибками, не записаны", [
-        f"стр. {e.line}: {e.label} {e.title}: {'; '.join(e.errors)}" for e in result.invalid
+    block("With errors, will not be written" if not written else "With errors, not written", [
+        f"line {e.line}: {e.label} {e.title}: {'; '.join(e.errors)}" for e in result.invalid
     ])
-    block("Пропущены", [f"стр. {e.line}: {e.label} {e.title}: {e.skip}" for e in result.skipped])
-    block("Нераспознано", [f"стр. {n}: {text.strip()}" for n, text in parsed.unrecognized])
-    block("Замечания", [f"стр. {n}: {text}" for n, text in parsed.notes])
-    block("Похожие названия", result.similar)
+    block("Skipped", [f"line {e.line}: {e.label} {e.title}: {e.skip}" for e in result.skipped])
+    block("Unrecognized", [f"line {n}: {text.strip()}" for n, text in parsed.unrecognized])
+    block("Notes", [f"line {n}: {text}" for n, text in parsed.notes])
+    block("Similar titles", result.similar)
 
     if recon:
         out.append("")
-        out.append("Сверка с исходным планом")
-        out.append(f"  id в исходнике: {recon.ids_total}, вошло: {recon.ids_total - len(recon.ids_missing)}, "
-                   f"пропущено: {len(recon.ids_missing)}")
-        out.append(f"  пунктов списков и строк таблиц без id: {recon.items_total}, "
-                   f"сопоставлено: {recon.items_total - len(recon.items_missing)}, "
-                   f"не сопоставлено: {len(recon.items_missing)} (сопоставление по названию приблизительное)")
+        out.append("Reconciliation with the original plan")
+        out.append(f"  ids in the original: {recon.ids_total}, included: {recon.ids_total - len(recon.ids_missing)}, "
+                   f"missing: {len(recon.ids_missing)}")
+        out.append(f"  list items and table rows without an id: {recon.items_total}, "
+                   f"matched: {recon.items_total - len(recon.items_missing)}, "
+                   f"unmatched: {len(recon.items_missing)} (matching by title is approximate)")
         if recon.lines_total is None:
-            out.append("  построчная сверка невозможна: в файле нет полей 'source:'; "
-                       "задачи, описанные сплошным текстом, не проверены")
+            out.append("  line by line check is impossible: the file has no 'source:' fields; "
+                       "tasks described in running text are not checked")
         else:
-            out.append(f"  значимых строк в исходнике: {recon.lines_total}, "
-                       f"покрыто полями 'source:': {recon.lines_total - len(recon.lines_uncovered)}")
-        block("Пропущенные id (строка исходника)", [f"стр. {n}: {i}" for n, i in recon.ids_missing])
-        block("Не сопоставленные пункты", [f"стр. {n}: {t}" for n, t in recon.items_missing])
-        block("Непокрытые строки", [f"стр. {n}: {t.strip()}" for n, t in recon.lines_uncovered])
-        block("Неверные диапазоны source", recon.bad_ranges)
+            out.append(f"  meaningful lines in the original: {recon.lines_total}, "
+                       f"covered by 'source:' fields: {recon.lines_total - len(recon.lines_uncovered)}")
+        block("Missing ids (line of the original)", [f"line {n}: {i}" for n, i in recon.ids_missing])
+        block("Unmatched items", [f"line {n}: {t}" for n, t in recon.items_missing])
+        block("Uncovered lines", [f"line {n}: {t.strip()}" for n, t in recon.lines_uncovered])
+        block("Bad source ranges", recon.bad_ranges)
     return "\n".join(out)
+
+
+# the whole run
+
+
+def _read_input(name: str) -> str:
+    try:
+        return Path(name).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise PlanmapError(f"cannot read {name}: {error}") from None
+
+
+def run(project: store.Project, file: str, *, source: str | None = None, write_files: bool = False,
+        skip_invalid: bool = False, status: str = "idea",
+        id_pattern: str = DEFAULT_ID_PATTERN) -> tuple[str, bool]:
+    """Read, preview or write, and reconcile. Returns the text and whether some records have errors."""
+    parsed = parse(_read_input(file), status)
+    original = _read_input(source) if source else None
+    before = project.load()
+    if write_files:
+        result = write(project, parsed, skip_invalid)
+        written = bool(not result.invalid or skip_invalid)
+    else:
+        result, written = plan(parsed, before), False
+    recon = None
+    if original is not None:
+        recon = reconcile(result, before, original, id_pattern)
+    if written:
+        outcome = f"Files written: {len(result.ready)}. Check with: planmap validate"
+    elif write_files:
+        outcome = "Nothing written: some records have errors. Fix them or add --skip-invalid."
+    else:
+        outcome = "This is a preview, nothing was written. Add --write to write."
+    return f"{report(result, written, recon)}\n\n{outcome}", bool(result.invalid)

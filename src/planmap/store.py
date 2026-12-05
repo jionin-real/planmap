@@ -51,6 +51,18 @@ def init(root: Path) -> bool:
     return not existed
 
 
+def init_project(root: Path) -> str:
+    """Create .planmap/ for the project at `root`, never inside another one. Returns what happened."""
+    root = root.resolve()
+    if not root.is_dir():
+        raise PlanmapError(f"{root} is not a directory")
+    outer = find_root(root)
+    if outer is not None and outer != root:
+        raise PlanmapError(f"this project already has {outer / DIR_NAME}")
+    created = init(root)
+    return f"{'Created' if created else 'Already exists'}: {root / DIR_NAME}"
+
+
 @dataclass
 class Problem:
     path: str

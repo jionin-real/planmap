@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from planmap import mcp, store  # noqa: E402
+from planmap import server, store  # noqa: E402
 from planmap.model import Check, Decision, Task  # noqa: E402
 
 BUDGET = 3000
@@ -27,13 +27,22 @@ PLACES = ["в личном кабинете", "для администратор
           "при медленной сети", "для новых пользователей", "в еженедельной сводке"]
 
 
+def sample_id(rng: random.Random, taken: set[str]) -> str:
+    """Like store.new_id, but from a seeded generator, so every run builds the same project."""
+    while True:
+        suffix = "".join(rng.choice(store.ID_ALPHABET) for _ in range(store.ID_LENGTH))
+        candidate = f"T-{suffix}"
+        if not suffix.isdigit() and candidate.casefold() not in taken:
+            return candidate
+
+
 def build(root: Path, count: int, seed: int = 1) -> None:
     rng = random.Random(seed)
     store.init(root)
     project = store.Project(root)
     ids, taken = [], set()
     for index in range(count):
-        task_id = store.new_id("T", taken)
+        task_id = sample_id(rng, taken)
         taken.add(task_id.casefold())
         status = rng.choices(
             ["idea", "approved", "in_progress", "done", "deferred", "rejected"], [20, 30, 3, 37, 6, 4]
@@ -70,9 +79,9 @@ def estimate(text: str) -> tuple[int, int]:
     return round(typical), round(pessimistic)
 
 
-def ask(server, name, **arguments) -> str:
-    reply = server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-                           "params": {"name": name, "arguments": arguments}})
+def ask(session, name, **arguments) -> str:
+    reply = session.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                            "params": {"name": name, "arguments": arguments}})
     assert not reply["result"]["isError"], reply
     return reply["result"]["content"][0]["text"]
 
@@ -92,19 +101,19 @@ def worst_case(root: Path) -> list[tuple[str, str]]:
                           parent="T-ROOT", depends_on=waits, checks=checks, created="2026-01-01"), create=True)
     for name in ("T-B000", "T-B001"):
         project.save(Task(id=name, title=long, status="approved", created="2026-01-01"), create=True)
-    server = mcp.Server(root)
-    return [("next, все названия предельные", ask(server, "next")),
-            ("search, все названия предельные", ask(server, "search", query="щ"))]
+    session = server.Server(root)
+    return [("next, longest titles", ask(session, "next")),
+            ("search, longest titles", ask(session, "search", query="щ"))]
 
 
 def measure(root: Path) -> list[tuple[str, str]]:
-    server = mcp.Server(root)
-    listing = server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+    session = server.Server(root)
+    listing = session.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
     return [
-        ("tools/list (все 6 инструментов)", mcp.encode(listing["result"]["tools"])),
-        ("instructions сервера", mcp.INSTRUCTIONS),
-        ("next (по умолчанию, limit=10)", ask(server, "next")),
-        ("search 'экспорт отчётов' (limit=10)", ask(server, "search", query="экспорт отчётов")),
+        ("tools/list (all 6 tools)", server.encode(listing["result"]["tools"])),
+        ("server instructions", server.INSTRUCTIONS),
+        ("next (default, limit=10)", ask(session, "next")),
+        ("search 'экспорт отчётов' (limit=10)", ask(session, "search", query="экспорт отчётов")),
     ]
 
 
@@ -119,21 +128,23 @@ def main() -> int:
         build(root, args.tasks)
         rows = measure(root)
         started = dt.datetime.now()
-        ask(mcp.Server(root), "next")
+        ask(server.Server(root), "next")
         elapsed = (dt.datetime.now() - started).total_seconds()
-    print(f"Задач: {args.tasks}. Один вызов next: {elapsed:.2f} с")
-    print(f"{'что':40} {'символов':>9} {'не-ASCII':>9} {'ток. обычн.':>12} {'ток. пессим.':>13}")
+    # Timing differs between runs, so it stays out of the comparable output.
+    print(f"One next call: {elapsed:.2f} s", file=sys.stderr)
+    print(f"Tasks: {args.tasks}")
+    print(f"{'what':40} {'chars':>9} {'non-ASCII':>9} {'tok. typical':>12} {'tok. pessim.':>13}")
     totals = [0, 0, 0, 0]
     for name, text in rows:
         values = [len(text), sum(ch >= "\x80" for ch in text), *estimate(text)]
         totals = [a + b for a, b in zip(totals, values)]
         print(f"{name:40} {values[0]:>9} {values[1]:>9} {values[2]:>12} {values[3]:>13}")
-    print(f"{'ИТОГО':40} {totals[0]:>9} {totals[1]:>9} {totals[2]:>12} {totals[3]:>13}")
-    print(f"Бюджет {BUDGET}: {'укладывается' if totals[3] <= BUDGET else 'НЕ укладывается'} по пессимистичной оценке")
+    print(f"{'TOTAL':40} {totals[0]:>9} {totals[1]:>9} {totals[2]:>12} {totals[3]:>13}")
+    print(f"Budget {BUDGET}: {'fits' if totals[3] <= BUDGET else 'does NOT fit'} by the pessimistic estimate")
     with tempfile.TemporaryDirectory() as temp:
         extreme = rows[:2] + worst_case(Path(temp))
     top = sum(estimate(text)[1] for _, text in extreme)
-    print(f"Худший случай (все тексты длиннее обрезки и целиком кириллица): {top} по пессимистичной оценке")
+    print(f"Worst case (all texts longer than the cut-off and entirely Cyrillic): {top} by the pessimistic estimate")
     if args.dump:
         Path(args.dump).write_text("\n\n".join(f"=== {n}\n{t}" for n, t in rows), encoding="utf-8")
     return 0 if totals[3] <= BUDGET else 1

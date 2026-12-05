@@ -6,7 +6,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import __version__, ops, views
+from . import __version__, ops, query
 from .errors import PlanmapError
 from .model import CHECK_STATUSES, EFFORTS, STATUSES
 from .store import Project
@@ -43,7 +43,7 @@ def _object(properties: dict, required: tuple = ()) -> dict:
     return schema
 
 
-PAGING = {"limit": _int(f"default {views.DEFAULT_LIMIT}, max {views.MAX_LIMIT}"), "offset": _int()}
+PAGING = {"limit": _int(f"default {query.DEFAULT_LIMIT}, max {query.MAX_LIMIT}"), "offset": _int()}
 STATUS = _str(enum=list(STATUSES))
 CHECK = _object({"due": _str("YYYY-MM-DD"), "do": _str(), "expect": _str()}, ("due", "do"))
 TASK_FIELDS = {
@@ -142,68 +142,20 @@ def validate_arguments(value, schema: dict, where: str = "arguments") -> None:
             validate_arguments(item, schema["properties"][name], name)
 
 
-def _paging(args: dict) -> dict:
-    limit = args.get("limit", views.DEFAULT_LIMIT)
-    offset = args.get("offset", 0)
-    if limit < 1 or offset < 0:
-        raise PlanmapError("limit must be >= 1 and offset >= 0")
-    return {"limit": min(limit, views.MAX_LIMIT), "offset": offset}
-
-
 def call_tool(project: Project, name: str, args: dict) -> str:
     validate_arguments(args, _SCHEMAS[name])
+    args = dict(args)
     if name == "next":
-        return views.render_next(project.load(), ops.today(), args.get("section"), **_paging(args))
+        return query.render_next(project.load(), ops.today(), **args)
     if name == "search":
-        return views.render_search(
-            project.load(), args.get("query", ""), args.get("status"), args.get("parent"), **_paging(args)
-        )
+        return query.render_search(project.load(), **args)
     if name == "get":
-        offset = args.get("body_offset", 0)
-        if offset < 0:
-            raise PlanmapError("body_offset must be >= 0")
-        return views.render_get(project.load(), args["id"], offset)
+        return query.render_get(project.load(), args.pop("id"), **args)
     if name == "overview":
-        return views.render_overview(project.load(), ops.today(), args.get("section"), **_paging(args))
+        return query.render_overview(project.load(), ops.today(), **args)
     if name == "add":
-        return _add(project, dict(args))
-    return _update(project, dict(args))
-
-
-def _add(project: Project, args: dict) -> str:
-    title = args.pop("title")
-    kind = args.pop("kind", "task")
-    force = args.pop("force", False)
-    try:
-        if kind == "decision":
-            extra = sorted(set(args) - {"description", "id"})
-            if extra:
-                raise PlanmapError(f"a decision takes only title, description, id; got {', '.join(extra)}")
-            record = ops.add_decision(
-                project, title, args.get("description", ""), decision_id=args.get("id"), force=force
-            )
-        else:
-            record = ops.add_task(project, title, task_id=args.pop("id", None), force=force, **args)
-    except ops.SimilarTitles as similar_titles:
-        snapshot = project.load()
-        graph = views.Graph(snapshot)
-        lines = [
-            views.decision_line(m) if kind == "decision" else views.task_line(graph, m)
-            for m in similar_titles.matches
-        ]
-        return "\n".join(["NOT created, similar titles exist:", *lines,
-                          "Update one of them, or repeat with force=true if this is different."])
-    return f"created {record.id}"
-
-
-def _update(project: Project, args: dict) -> str:
-    task_id = args.pop("id")
-    if not args or set(args) == {"rev"}:
-        raise PlanmapError("nothing to change")
-    task, warnings = ops.update_task(project, task_id, **args)
-    snapshot = project.load()
-    lines = [f"updated {views.task_line(views.Graph(snapshot), task)}", f"rev: {task.rev}"]
-    return "\n".join(lines + [f"warning: {text}" for text in warnings])
+        return ops.add_reply(project, **args)
+    return ops.update_reply(project, args.pop("id"), **args)
 
 
 class Server:
@@ -243,10 +195,10 @@ class Server:
                 text = call_tool(Project.discover(self.start), name, params.get("arguments") or {})
                 failed = False
             except PlanmapError as error:
-                text, failed = f"error: {error}", True
+                text, failed = query.render_error(error), True
             except Exception as error:  # keep the server alive; report, do not hide
                 print(f"planmap: {name} failed: {error!r}", file=sys.stderr)
-                text, failed = f"error: internal failure: {type(error).__name__}: {error}", True
+                text, failed = query.render_failure(error), True
             return _result(request_id, {"content": [{"type": "text", "text": text}], "isError": failed})
         return _error(request_id, -32601, f"unknown method: {method}")
 
