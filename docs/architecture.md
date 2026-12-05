@@ -22,6 +22,8 @@
 ## Flow
 
     server / cli  ->  ops (changes) or query (reads)  ->  store  ->  .planmap/
+                      cli runs the six tool commands through server.call_tool,
+                      so arguments, checks and answers are the same
                       ops  ->  query, only to word the reply to a change
                       graph, similar, model are shared
 
