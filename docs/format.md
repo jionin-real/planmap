@@ -89,7 +89,13 @@ is set and kept while the task moves between `done` and `rejected`. `import` set
 checks only the form; `import` also checks that the target exists and stores only
 the references that passed (rules in README.md). planmap writes `source` as a
 block list; an inline list is read too. The import format uses the same notation,
-plus bare line numbers when exactly one `--source` is named.
+plus bare line numbers when exactly one `--source` is named. On a `source:` line of
+the import format, items are separated by commas; an item in double quotes is taken
+whole, so a path may hold a comma: `source: "docs/a,b.md:3", other.py:4`. An unclosed
+quote, or text after the closing quote that is not a comma, is an error of that record.
+`commit:<hash>` is looked up in the repository whose top level is found from the
+project root. If that top level is the home directory or a folder above it, the
+commit is "not checked"; a missing commit is reported with the repository's path.
 
 An `assumed` task is left out of the ready list and marked in `search`, `get` and
 `overview`. `update confirm=true` removes `basis` and keeps `source`; on a task
@@ -162,9 +168,9 @@ user name is never used, and no tool takes a name as an argument.
     expires: 2026-12-06T16:00:00Z
 
 `holder` is an actor name as above, `expires` is UTC to the second. A claim is in
-force until that moment; afterwards the task counts as free. A file of any other
+force until that moment, and only while its task is `in_progress`; afterwards, or on a task in another status, the task counts as free. A file of any other
 shape, or a symbolic link, also counts as free; `planmap validate` warns about it,
-and about a claim of a task that does not exist. Claims are written atomically under
+about a claim of a task that does not exist, and about an unexpired claim of a task that is not `in_progress` (what a process killed between the claim and the task file leaves). Claims are written atomically under
 the writer lock, are not part of the task file and do not change its `rev`. Before
 writing one, planmap adds the line `claims/` to `.planmap/.gitignore` if it is
 missing, keeping the rest. If a claim cannot be written, `add` or `update` is
@@ -190,4 +196,7 @@ worktrees and machines do not see them. `import` takes none.
 
 `rev` (shown by `get`) is derived from the file's content. `update` accepts it with
 any change and refuses a stale one without changing anything. Replacing the
-description requires it.
+description requires it. An `update` without `rev` still passes, but when it
+replaces a non-empty `title`, `parent`, `value`, `effort`, `roi_reason` or `commit`,
+or removes dependencies, the answer carries one warning per field with the old
+value (60 characters at most), for example `no rev given, replaced title "Old"`.

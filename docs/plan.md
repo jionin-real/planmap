@@ -58,7 +58,7 @@ Commit hashes in this file are after the authorship rewrite.
 
 | ID | Task | ROI | Depends on | Status | Commit |
 |---|---|---|---|---|---|
-| P-24 | fixes before others use it: `update` without `rev` shows what it replaced (R-6), titles that look like marks (R-22), `commit:` against a foreign repository (R-8), hints in the CLI's own words, a claim left on a task that is not in progress, private names, a comma in `source`, Python 3.12 and 3.13 in CI | 4/M = 2 | P-23 | prompt issued | |
+| P-24 | fixes before others use it: `update` without `rev` shows what it replaced (R-6), titles that look like marks (R-22), `commit:` against a foreign repository (R-8), hints in the CLI's own words, a claim left on a task that is not in progress, private names, a comma in `source`, Python 3.12 and 3.13 in CI | 4/M = 2 | P-23 | accepted | `d5810b2`, merge `bcc33fe` |
 | U-01 | a mock-up of the local UI for approval | 3/S = 3 | P-23 | waiting | |
 | U-02 | a local server and viewing | 3/M = 1.5 | U-01 | waiting | |
 | U-03 | adding and editing | 4/M = 2 | U-02 | waiting | |
@@ -67,7 +67,6 @@ Commit hashes in this file are after the authorship rewrite.
 
 | Remark | From | To |
 |---|---|---|
-| hints in CLI answers are written for MCP (`force=true`, `next section=…`); the mapping to keys is only in the README | P-04 report | after v0.1.0 |
 | on Windows, reparse points inside `.planmap/` are rejected: a plan in a cloud-synced folder may not be readable | P-05 report | P-08 |
 | installation through uv on Windows and macOS is now checked in CI from the checkout (P-13); the PowerShell and `cmd` commands from the README have not been checked | P-05 report | after v0.1.0 |
 | after `init` or the appearance of a nested `.planmap`, the client may need a restart: describe it | P-14 report | P-08 (`INSTALL.md`) |
@@ -75,17 +74,11 @@ Commit hashes in this file are after the authorship rewrite.
 | on transfer, references to files outside the project are not preserved: describe that sources are copied into the project | P-07 report | P-08 |
 | the translator wrote titles "CODE: …" and `next` repeated the id; hashes of other repositories must not be put in `source`; a decision without a date goes by `git blame`; conditional checks ("after deploy") do not fit in `check`, the due date is set when the task is closed; references by a shared word do not go in `source`; a large plan is translated by a script, not by hand | P-09 report | P-15 |
 | checks are tied to an event ("after deploy"), but `check` requires a date: a possible extension of the format | P-09 report | after v0.1.0 |
-| id, title, reconciliation: titles starting with `(mine)`, `@…`, `assumed` are indistinguishable from the marks in `next` and `search` (R-22) | P-11 review | after v0.1.0 |
-| `update` without `rev` overwrites someone else's edit of the same field without a warning; say so in the description or warn (R-6) | P-11 review | after v0.1.0 |
-| a process killed after a claim is replaced leaves the new claim on the old task; `model._REFUSED_LINE` is used from `importer.py` | P-18 acceptance | after v0.1.0 |
 | journal events do not contain `created`, `created_by`, `closed_by` (the actor is in `by`); journal warnings are printed in `get history` and `overview section=changes` | P-20 report | as is |
 | the task body is not checked on reading (by design); the field name in a refusal message is given only for `call_tool` | P-16 acceptance | after v0.1.0 |
-| `commit:` is checked against the nearest enclosing repository, including someone else's (of dotfiles); the message is misleading (R-8) | P-11 review | after v0.1.0 |
 | `validate` is quadratic on a chain of 5000 dependent tasks (15 s), `overview` at nesting 5000 takes 17 s; unnoticeable on hundreds of tasks (R-19) | P-11 review | after v0.1.0 |
 | `--id-pattern` with a catastrophic expression hangs `import` (R-20); the expression is set by the user | P-11 review | after v0.1.0 |
 | Windows and macOS, network file systems, power loss and a real client were not checked by the independent review; the README says so | P-11 review | after v0.1.0 |
-| a path with a comma cannot be written in `source` of the intermediate format; `sources.py` uses the private `store._same` | P-07 and P-11 reports | after v0.1.0 |
-| the author name in all 74 commits matches the OS user name (a nickname like `jionin`), the address is noreply; whether to publish such a name is the user's decision | P-12 acceptance | before publication (user) |
 | merging branches with ids that differ only in case has not been checked on macOS and Windows | P-05 report, P-11 review | after v0.1.0 |
 
 ## Acceptances
@@ -125,6 +118,7 @@ Commit hashes in this file are after the authorship rewrite.
 - P-13, 2026-12-06: CI 47642865026 green in all six jobs with no failed step (the first run failed in the new step because of a grep that did not allow for the column padding of `doctor`; fixed in `298755b`); 362 tests on Python 3.14, 3.13, 3.12, 3.10; measure exit 0. The new CI step installs with `uv tool install .` into temporary directories on three OSes and checks `doctor` outside and inside a project. Placeholders `<repository-url>` and `<tag>` are replaced in `INSTALL.md` and the README Installation section (a test checks it). The implementer also ran the clone, checkout of a local tag and `uv tool install` in two forms (path and `git+file://…@v0.1.0`) in temporary directories. Not checked: the real GitHub address, a fresh agent, real clients on Windows and macOS.
 - P-23 (first part), 2026-12-06: a fresh `claude -p` agent (tools: Bash and Read with an allow-list), 8 of 8 runs, installed planmap from a local clone at the local tag `v0.1.0` in temporary directories following `INSTALL.md`, ran `init`, connected at project level, `doctor` 9 ok, got a real answer to `next` through the client in a new process, then removed the connection and the program. The agent ran only commands from `INSTALL.md` and never `uv tool update-shell`. Checksums of the user's shell profiles, Codex settings, `~/.local/bin`, uv data and `~/.claude/settings.json` are unchanged; only Claude Code's own files changed. Read by the architect: the report and the logs of all runs (short). Verdict: PASS with remarks; four of them applied to `INSTALL.md` (a named group of commands may be approved at once, ask which client, step 9 optional, show only the `planmap` line of `claude mcp list`). Not checked: Codex, Windows and macOS, the public address (the local path was used), interactive approval of `.mcp.json`, the `uv tool update-shell` branch.
 - P-23 (second part), 2026-12-07: the user made `jionin-real/planmap` public and let the architect push the tag. Tag `v0.1.0` (annotated, commit `ac0416c`) pushed. Without authorization, in temporary directories: `git clone --branch v0.1.0` of the public address works; `uv tool install git+https://github.com/jionin-real/planmap@v0.1.0` installs planmap 0.1.0; `init` and `doctor` give 8 ok, 1 warn (`uv tool update-shell` not run, the temporary bin is not on PATH), 0 fail. Author name and the 14 `task/*` branches were published as they were. Not checked: Windows and macOS at real clients, Codex, interactive approval of `.mcp.json`.
+- P-24, 2026-12-07: CI run 47709808708 is green in 8 jobs, checked one by one (the first run failed on Windows because of the new tests, fixed in `d5810b2`); 380 tests on Python 3.14 (also 3.10, 3.12, 3.13 by the implementer); measurement identical (descriptions 4721, ratio 3.4% typical, 3.1% pessimistic). Independently on invented data: `update` of a title without `rev` prints `no rev given, replaced title "Old"` and nothing with the current rev; a task titled `(mine) trap` is shown in quotes and a real mark is not; the CLI prints `planmap search task --offset 3`, `planmap overview --section open --offset 3`, `--force overrides`, `--since goes with --section changes`, while the MCP answer still says `next offset=2`; a claim of another actor on an `approved` task does not stop the next one (no `--force`) and `validate` warns about it; a `source` with a quoted comma path is read, an unclosed quote and text after the quote are errors of their records; a commit in a repository of the home directory is `not checked`, in the project's own repository an existing commit passes and a missing one names the repository. Not checked: the claim leftover by a real killed process (only the simulated state), Windows and macOS at real clients.
 
 ## Parallelism
 

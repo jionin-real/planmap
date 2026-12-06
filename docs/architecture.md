@@ -32,6 +32,8 @@
                       ops  ->  query, only to word the reply to a change
                       graph, similar, model are shared
 
+Hints in answers (paging footers, `force`, `since`) are worded once, in `query.py`: `server.call_tool(..., cli=True)`, passed only by `cli.py`, turns them into `planmap` commands; MCP words are unchanged.
+
 `query.py` must not import `ops.py`. Tool output and CLI messages are English;
 Russian words remain only as recognized input (importer, similar).
 
@@ -48,7 +50,7 @@ Russian words remain only as recognized input (importer, similar).
 - A new claim replaces the old in one step; the old stays under a second name (a hard link, else a copy) until the task is written. A process killed at any point leaves the old claim or the new one, never none. A stray `.tmp` in `claims/` is ignored by readers and reported by `validate`.
 - After a rename or link the folder is `fsync`ed on POSIX (`osfiles.sync_directory`); Windows has no such call.
 - `import` asks git before it takes the project lock and plans again under the lock from the answers it has: no external program runs while the lock is held.
-- Claims are local state: ignored by git, never part of a task file.
+- Claims are local state: ignored by git, never part of a task file. A claim is in force only while its task is `in_progress` (`Graph`), so a claim left by a killed process on another task holds nothing.
 - Cycle model: each task has a start and an end event; children inherit the
   parent's dependencies; a parent ends after its children.
 
