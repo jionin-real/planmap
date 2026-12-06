@@ -9,7 +9,7 @@ from unittest import mock
 
 from tests.helpers import ProjectCase
 
-from planmap import ops, query, server
+from planmap import ops, query, server, validate
 from planmap.cli import main
 
 
@@ -143,3 +143,28 @@ class CliHints(ProjectCase):
             ops.update_task(self.project, "W-1", status="done", actor="agent-b")
         with self.assertRaisesRegex(Exception, "since goes with section=changes"):
             server.call_tool(self.project, "overview", {"since": "2026-01-01"})
+
+
+class ClaimWithoutProgress(ProjectCase):
+    def test_a_claim_left_by_a_killed_process_does_not_block(self):
+        self.put("K-1", title="Killed between claim and task", status="approved")
+        # the kill: the claim file is written, the task file is still approved
+        self.project.save_claim("K-1", ops.model.Claim("dead-actor", ops.model.utc_now() + ops.dt.timedelta(hours=2)))
+        self.assertEqual(self.project.load().task("K-1").status, "approved")
+        out = ops.update_reply(self.project, "K-1", status="in_progress", actor="agent-b")
+        self.assertNotIn("claimed", out)
+        self.assertIn("claim: yours", out)
+        self.assertEqual(self.project.load().task("K-1").status, "in_progress")
+
+    def test_validate_warns_about_such_a_claim(self):
+        self.put("K-2", status="approved")
+        self.project.save_claim("K-2", ops.model.Claim("dead-actor", ops.model.utc_now() + ops.dt.timedelta(hours=2)))
+        _, errors, warnings = validate.validate(self.project)
+        self.assertIn(".planmap/claims/K-2: claim of a task that is not in progress", warnings)
+        self.assertEqual(errors, [])
+
+    def test_a_task_in_progress_still_holds_its_claim(self):
+        self.put("K-3", status="approved")
+        ops.update_reply(self.project, "K-3", status="in_progress", actor="agent-a")
+        with self.assertRaisesRegex(Exception, "claimed by agent-a"):
+            ops.update_task(self.project, "K-3", status="done", actor="agent-b")

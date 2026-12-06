@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from . import journal, osfiles
+from . import journal, model, osfiles
 from .graph import Graph
 from .model import OPEN_STATUSES
 from .store import CLAIMS, DIR_NAME, FORMAT_NAME, KINDS, Project, Snapshot
@@ -43,6 +43,8 @@ def validate(project: Project) -> tuple[Snapshot, list[str], list[str]]:
         task = snapshot.task(name)
         if task is None or task.id != name:
             warnings.append(f"{DIR_NAME}/{CLAIMS}/{name}: claim of a task that does not exist")
+        elif task.status != "in_progress" and snapshot.claims[name].expires > model.utc_now():
+            warnings.append(f"{DIR_NAME}/{CLAIMS}/{name}: claim of a task that is not in progress")
 
     expected = {".gitignore", ".lock", FORMAT_NAME, CLAIMS, journal.FOLDER, *KINDS.values()}
     for path in sorted(project.base.iterdir()):

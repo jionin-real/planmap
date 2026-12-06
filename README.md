@@ -240,7 +240,7 @@ planmap update T-7K3Q --append - < notes.md
 ```
 
 - The project is searched from the current folder; `--root` gives another starting folder.
-- Output is always UTF-8. Hints in answers are written as for the tools: `force=true` means `--force`, `next section=ready offset=10` means `planmap next --section ready --offset 10`.
+- Output is always UTF-8. Hints in the answers of the command line are commands to run, such as `planmap next --section ready --offset 10` or `--force`; the MCP server words the same hints as tool calls (`force=true`, `next section=ready offset=10`).
 
 Who acts is set by the environment variable `PLANMAP_ACTOR`. Without it the command line does not claim a task: `--status in_progress` passes with a warning, and `--claim` with a number of minutes above zero is rejected. Another actor's live claim is bypassed only with `--force`.
 
