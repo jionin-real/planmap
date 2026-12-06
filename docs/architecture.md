@@ -11,7 +11,7 @@
 | `store.py` | find and create the project, which folder may be one, one project per server process, format marker, read and write files and claims, lock, ids |
 | `graph.py` | blockers, readiness (including assumed and others' claims), cycles, ordering, due checks |
 | `ops.py` | changes: add task, add decision, update; actor and claim rules; replies to a change |
-| `query.py` | all text answers of the tools, paging |
+| `query.py` | all text answers of the tools, paging; `overview` sections `changes` and `progress` take the journal from the caller |
 | `similar.py` | similar-title detection (used by ops, query, importer) |
 | `importer.py` | parse input, plan, write, reconcile, report, the whole import run |
 | `sources.py` | where an imported record comes from: parse references, read the named files, check lines and commits |
