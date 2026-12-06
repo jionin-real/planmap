@@ -3,6 +3,8 @@
 import contextlib
 import io
 import os
+import re
+import shlex
 from unittest import mock
 
 from tests.helpers import ProjectCase
@@ -80,3 +82,64 @@ class LookalikeTitles(ProjectCase):
         self.assertEqual(query.marked_title([], "Assumedly fine"), "Assumedly fine")
         for title in ("@" + "x" * 100, "assumed " + "y" * 100):
             self.assertEqual(len(query.marked_title(["(mine)"], title)), len(query.marked_title(["(mine)"], "z" * 100)))
+
+
+class CliHints(ProjectCase):
+    HINT = re.compile(r"`(planmap [^`]*)`")
+
+    def cli(self, *arguments, actor="agent-a"):
+        out, err = io.StringIO(), io.StringIO()
+        env = {"PLANMAP_ACTOR": actor} if actor else {}
+        with mock.patch.dict(os.environ, env), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = main([*arguments, "--root", str(self.root)])
+        return code, out.getvalue() + err.getvalue()
+
+    def test_every_hint_of_the_cli_is_a_runnable_command(self):
+        for n in range(1, 16):
+            self.put(f"R-{n:02}", title=f"Ready work item {n}", status="approved", value=3, effort="S")
+            self.put(f"D-{n:02}", title=f"Finished item {n}", status="done", closed=f"2026-02-{n:02}")
+            self.put(f"W-{n:02}", title=f"Started item {n}", status="in_progress")
+        self.put("LONG", title="Long text", status="idea", body="x" * 9000)
+        ops.update_reply(self.project, "R-01", title="Ready work changed")
+        seen, hints = [], []
+        calls = [("next",), ("next", "--section", "ready"), ("search", "item"), ("search", "--status", "open"),
+                 ("search", "--parent", "NONE"), ("get", "LONG"), ("overview",), ("overview", "--section", "done"),
+                 ("overview", "--section", "changes"), ("overview", "--section", "progress", "--limit", "1"),
+                 ("overview", "--section", "changes", "--limit", "5"),
+                 ("update", "W-01", "--status", "approved"),
+                 ("add", "Ready work item 3", "--id", "NEW"), ("overview", "--since", "2026-01-01")]
+        for call in calls:
+            code, out = self.cli(*call)
+            self.assertIn(code, (0, 1, 2), out)
+            self.assertNotRegex(out, r"\b(offset|section|since|body_offset|status|parent|force)=\S", (call, out))
+            hints += self.HINT.findall(out)
+            seen.append((call, out))
+        self.assertGreaterEqual(len(hints), 8, seen)
+        self.assertTrue(any("--force" in out for _, out in seen))
+        for command in hints:
+            code, out = self.cli(*shlex.split(command)[1:])
+            self.assertIn(code, (0, 1), (command, out))
+            self.assertNotIn("unknown", out.lower(), command)
+            self.assertNotIn("unrecognized", out.lower(), command)
+
+    def test_mcp_words_stay(self):
+        for n in range(1, 14):
+            self.put(f"D-{n:02}", title=f"Finished item {n}", status="done", closed="2026-02-01")
+        out = server.call_tool(self.project, "overview", {})
+        self.assertIn("overview section=done offset=10)", out)
+        out = server.call_tool(self.project, "search", {"query": "finished", "limit": 2})
+        self.assertIn("(1-2 of 13, next offset=2)", out)
+
+    def test_errors_speak_the_cli_words(self):
+        self.put("W-1", title="Started", status="approved")
+        self.assertEqual(self.cli("update", "W-1", "--status", "in_progress", actor="agent-a")[0], 0)
+        code, out = self.cli("update", "W-1", "--status", "done", actor="agent-b")
+        self.assertEqual(code, 2)
+        self.assertIn("--force overrides", out)
+        self.assertNotIn("force=true", out)
+        code, out = self.cli("overview", "--since", "2026-01-01")
+        self.assertIn("--since goes with --section changes", out)
+        with self.assertRaisesRegex(Exception, "force=true overrides"):
+            ops.update_task(self.project, "W-1", status="done", actor="agent-b")
+        with self.assertRaisesRegex(Exception, "since goes with section=changes"):
+            server.call_tool(self.project, "overview", {"since": "2026-01-01"})

@@ -165,7 +165,16 @@ class SameAnswersTest(CliCase):
             with self.subTest(arguments=arguments):
                 expected = self.tool(self.root, name, **values)
                 self.assertFalse(expected.startswith("error"), expected)
-                self.assertEqual(self.ok(*arguments), expected + "\n")
+                self.assertSameButHints(self.ok(*arguments), expected + "\n")
+
+    def assertSameButHints(self, cli, mcp):
+        """The two texts are the same, except that a hint is a command in the CLI's words (P-24)."""
+        cli_lines, mcp_lines = cli.split("\n"), mcp.split("\n")
+        self.assertEqual(len(cli_lines), len(mcp_lines), (cli, mcp))
+        for mine, theirs in zip(cli_lines, mcp_lines):
+            if mine != theirs:
+                self.assertTrue("planmap " in mine or "--force" in mine, mine)
+                self.assertTrue("=" in theirs or "force" in theirs, (mine, theirs))
 
     def test_changes_give_the_same_reply_and_files(self):
         self.sample()
@@ -216,7 +225,7 @@ class SameAnswersTest(CliCase):
                 code, out, err = self.run_cli(*arguments, root=other)
                 self.assertEqual(err, "")
                 self.assertEqual(code, 1 if expected.startswith("NOT created") else 0)
-                self.assertEqual(CLAIM_TIME.sub("T", out), CLAIM_TIME.sub("T", expected) + "\n")
+                self.assertSameButHints(CLAIM_TIME.sub("T", out), CLAIM_TIME.sub("T", expected) + "\n")
                 self.assertEqual(self.files(other), self.files(self.root))
 
     @staticmethod

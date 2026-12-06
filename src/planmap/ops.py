@@ -221,7 +221,7 @@ def add_decision(project: store.Project, title: str, why: str, *, decision_id: s
 
 def update_task(project: store.Project, task_id: str, *, rev: str | None = None,
                 actor: str | None = None, claim: int | None = None, force: bool = False,
-                confirm: bool = False, **fields) -> tuple[Task, list[str]]:
+                confirm: bool = False, cli: bool = False, **fields) -> tuple[Task, list[str]]:
     """Change the named fields only. Returns the task and warnings.
 
     Someone else's claim guards the status and the claim itself unless `force`.
@@ -259,7 +259,7 @@ def update_task(project: store.Project, task_id: str, *, rev: str | None = None,
         moves = status is not None and status != task.status
         touches_claim = claim is not None or takes or moves
         if foreign and touches_claim and not force:
-            raise PlanmapError(f"{_claimed(task.id, foreign)}; nothing changed, force=true overrides")
+            raise PlanmapError(f"{_claimed(task.id, foreign)}; nothing changed, {query.claimed_hint(cli)}")
 
         if confirm:
             if task.basis != "assumed":
@@ -348,7 +348,7 @@ def update_task(project: store.Project, task_id: str, *, rev: str | None = None,
 
 
 def add_reply(project: store.Project, title: str, *, kind: str = "task", force: bool = False,
-              actor: str | None = None, **fields) -> str:
+              actor: str | None = None, cli: bool = False, **fields) -> str:
     """Create a task or a decision from the fields of one request."""
     record_id = fields.pop("id", None)
     warnings = []
@@ -366,12 +366,13 @@ def add_reply(project: store.Project, title: str, *, kind: str = "task", force: 
             if record.status == "in_progress" and not actor:
                 warnings.append(NO_CLAIM)
     except SimilarTitles as found:
-        return NotCreated(query.render_similar(project.load(), found.matches, actor))
+        return NotCreated(query.render_similar(project.load(), found.matches, actor, cli))
     return query.render_created(record, _last(warnings))
 
 
-def update_reply(project: store.Project, task_id: str, *, actor: str | None = None, **fields) -> str:
-    task, warnings = update_task(project, task_id, actor=actor, **fields)
+def update_reply(project: store.Project, task_id: str, *, actor: str | None = None, cli: bool = False,
+                 **fields) -> str:
+    task, warnings = update_task(project, task_id, actor=actor, cli=cli, **fields)
     if fields.get("status") == "in_progress" and not actor:
         warnings.append(NO_CLAIM)
     return query.render_updated(project.load(), task, _last(warnings), actor)
