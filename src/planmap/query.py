@@ -28,14 +28,10 @@ def number(value: float) -> str:
 
 
 def rating(task: Task) -> str:
-    return f"v{task.value or '?'}/{task.effort or '?'}"
-
-
-def next_rating(task: Task) -> str:
-    """Like `rating`, but a task without a value prints no `v?` (its effort alone, if known)."""
+    """`v3/M`; a task without a value prints no `v?` (just `/M` if its effort is known, else nothing)."""
     if task.value:
-        return " " + rating(task)
-    return f" /{task.effort}" if task.effort else ""
+        return f"v{task.value}/{task.effort or '?'}"
+    return f"/{task.effort}" if task.effort else ""
 
 
 def short_holder(name: str) -> str:
@@ -63,7 +59,7 @@ def marked_title(marks: list[str], title: str) -> str:
 
 
 def task_line(graph: Graph, task: Task) -> str:
-    parts = [task.id, task.status, rating(task)]
+    parts = [task.id, task.status, *filter(None, [rating(task)])]
     if graph.is_blocked(task):
         blockers = graph.blockers(task)
         more = f",+{len(blockers) - 2}" if len(blockers) > 2 else ""
@@ -140,7 +136,8 @@ def render_next(snapshot: Snapshot, today: dt.date, section: str | None = None,
         extra = f" roi{number(task.roi)}" if task.roi is not None else ""
         unblocks = graph.unblocks(task)
         extra += f" unblocks{unblocks}" if unblocks else ""
-        line = f"{task.id}{next_rating(task)}{extra} {marked_title(claim_mark(graph, task), task.title)}"
+        head = " ".join(filter(None, [task.id, rating(task)]))
+        line = f"{head}{extra} {marked_title(claim_mark(graph, task), task.title)}"
         ready.append(line + (f" [{task.parent}]" if task.parent else ""))
     sections = {"checks": checks, "in_progress": working, "ready": ready}
     headings = {"checks": "checks due", "in_progress": "in progress", "ready": "ready"}
@@ -286,14 +283,19 @@ def render_get(snapshot: Snapshot, record_id: str, body_offset: int = 0, me: str
 OVERVIEW_CHECKS = 3  # nearest pending checks on the first page of `overview`
 OVERVIEW_BLOCKERS = 3  # tasks that hold back the most others
 OVERVIEW_SECTIONS = ("open", "done", "deferred", "rejected", "decisions", "failed_checks")
+OVERVIEW_HEADINGS = {"open": "open", "done": "done, latest first", "deferred": "deferred",
+                     "rejected": "rejected, latest first", "decisions": "decisions, latest first",
+                     "failed_checks": "failed checks"}
 
 
 def render_overview(snapshot: Snapshot, today: dt.date, section: str | None = None,
                     limit: int = DEFAULT_LIMIT, offset: int = 0, me: str | None = None) -> str:
     """What is done, open, parked and decided: input for designing new tasks.
 
-    Without a section only the counts, work in progress, the nearest checks and
-    the biggest blockers are listed; every other section is one `section=` away.
+    Without a section: the counts, work in progress, the nearest checks and the
+    biggest blockers, then each list (open, done, deferred, rejected, decisions,
+    failed checks) cut at `limit`, with the call that shows its rest. The list of
+    open tasks leaves out the tasks in progress, which are shown above it.
     """
     limit = clamp_limit(limit, offset)
     graph = Graph(snapshot, me)
@@ -311,7 +313,8 @@ def render_overview(snapshot: Snapshot, today: dt.date, section: str | None = No
 
     failed = sorted(f"{t.id} #{n} {c.due} failed: {clip(c.do, NOTE_CHARS)}" for t, n, c in checks_with("failed"))
     sections = {
-        "open": [task_line(graph, t) for t in sorted(by(*OPEN_STATUSES), key=graph.priority)],
+        "open": [task_line(graph, t) for t in sorted(by(*OPEN_STATUSES), key=graph.priority)
+                 if t.status != "in_progress"],
         "done": [
             f"{t.id} {t.closed or '?'} {marked_title(basis_mark(t), t.title)}"
             for t in recent(by("done"))
@@ -354,9 +357,14 @@ def render_overview(snapshot: Snapshot, today: dt.date, section: str | None = No
             out.append(f"## {title} ({total})")
             out.extend(lines[:limit])
     if len(working) > limit:
-        out.append(f"(+{len(working) - limit} in progress: overview section=open)")
-    listed = [f"{name} {len(sections[name])}" for name in OVERVIEW_SECTIONS if sections[name]]
-    out.append(f"more, by overview section=<name>: {', '.join(listed)}")
+        out.append(f"(+{len(working) - limit} in progress: search status=in_progress offset={limit})")
+    for name in OVERVIEW_SECTIONS:
+        lines = sections[name]
+        if lines:
+            out.append(f"## {OVERVIEW_HEADINGS[name]} ({len(lines)})")
+            out.extend(lines[:limit])
+            if len(lines) > limit:
+                out.append(f"(+{len(lines) - limit}: overview section={name} offset={limit})")
     return "\n".join(out)
 
 

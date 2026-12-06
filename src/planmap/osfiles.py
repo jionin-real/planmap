@@ -19,6 +19,8 @@ import time
 
 WINDOWS = sys.platform == "win32"
 _BUSY = {5, 32, 33}  # Windows: access denied, sharing violation, lock violation
+# "This folder cannot be synced" (some shared folders, FUSE, network file systems): not a failure.
+_NO_DIRECTORY_SYNC = {errno.EINVAL, errno.ENOTSUP, getattr(errno, "EOPNOTSUPP", errno.ENOTSUP)}
 READ_PATIENCE = 5.0
 WRITE_PATIENCE = 15.0
 
@@ -52,12 +54,19 @@ def replace(source, target) -> None:
 
 
 def sync_directory(path) -> None:
-    """On POSIX, make a rename or link inside the folder durable. Windows has no such call."""
+    """On POSIX, make a rename or link inside the folder durable. Windows has no such call.
+
+    A file system that cannot sync a folder (EINVAL, ENOTSUP) is skipped silently: the
+    file is already in place. Any other error (EIO, ENOSPC, ...) is still a failure.
+    """
     if WINDOWS:
         return
     handle = os.open(path or ".", os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
     try:
         os.fsync(handle)
+    except OSError as error:
+        if error.errno not in _NO_DIRECTORY_SYNC:
+            raise
     finally:
         os.close(handle)
 
