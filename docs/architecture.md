@@ -18,6 +18,7 @@
 | `doctor.py` | `planmap doctor`: read-only checks of the installation, the project and its two connection files |
 | `validate.py` | consistency of files and graph, its report |
 | `display.py` | output safety: `safe` escapes control and bidirectional characters, `Stream` wraps stdout and stderr of the CLI |
+| `journal.py` | the change journal: events from a change, append under the lock, tolerant reading, `since` |
 | `osfiles.py` | what differs between systems: links and junctions, opening, replacing, locking |
 | `errors.py` | error types |
 | `server.py` | MCP over stdio: protocol, tool definitions, argument checks, dispatch |
@@ -42,6 +43,7 @@ Russian words remain only as recognized input (importer, similar).
 - A file that cannot be parsed is reported and never rewritten.
 - Unknown frontmatter keys survive a rewrite.
 - A project with a newer or unreadable format marker is refused before anything is read or written.
+- The journal is written after the record, under the same lock; a failure to write it is a warning, never an undone change. Reading it skips what it cannot use.
 - A claim and its task are written together: a failure of either leaves both as before.
 - A new claim replaces the old in one step; the old stays under a second name (a hard link, else a copy) until the task is written. A process killed at any point leaves the old claim or the new one, never none. A stray `.tmp` in `claims/` is ignored by readers and reported by `validate`.
 - After a rename or link the folder is `fsync`ed on POSIX (`osfiles.sync_directory`); Windows has no such call.

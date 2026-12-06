@@ -10,6 +10,7 @@ The import format is described in README.md.
       tasks/<id>.md       one task per file
       decisions/<id>.md   one decision per file
       claims/<id>         who works on a task; local, ignored by git
+      journal/YYYY-MM.log change journal, one file per month (UTC), committed with the plan
       .lock               writer lock; ignored by git
 
 ## Format marker
@@ -102,6 +103,30 @@ verified.
 Keys `id`, `title` (what was decided), `date`; optional `source` in the same form
 as a task's, written only when not empty; the body says why. A `source` of another
 form makes the file unreadable. Decisions have no `basis`.
+
+## Journal
+
+`journal/YYYY-MM.log` (month of the event in UTC) is created by the first change. One line is one JSON
+object, UTF-8, at most 4096 bytes, no control or bidirectional characters:
+
+    {"t":"2026-12-06T10:00:00.123456Z","by":"agent-a","kind":"task","id":"T-1","op":"update",
+     "changes":{"status":["approved","in_progress"],"depends_on":[null,"+T-4"]},"body":true}
+
+- `t`: time in UTC with microseconds. `by`: the actor, or `null`. `kind`: `task` or `decision`.
+  `op`: `add`, `update` or `import` (one line per imported record).
+- `changes`: field to `[before, after]`, values at most 80 characters, `null` for "nothing". Lists
+  and checks are one short summary in `after`: `+T-4 -T-2`, `#2 pending→passed`.
+  Fields: title, status, parent, value, effort, roi_reason, commit, basis, closed (tasks);
+  title, date (decisions). `body: true` says the description changed; its text is never written.
+- Claims are not journaled. An update that changes nothing writes nothing.
+- The journal is not a source of truth. A line that cannot be used (broken text, a git conflict
+  marker, another shape) is skipped and `validate` warns with the file name and the count. A
+  file over 1 MB is read from its end. A journal that is a link, or in a link, is not
+  read and not written. A failure to write it never undoes the change: the answer ends with
+  `warning: journal not written: <reason>`.
+- Read with `get history` (the last 3 events of a record) and `overview section=changes since=…`.
+  `since` is a date (events from 00:00 UTC of that day) or a time stamp from the journal (events
+  strictly after it); with any other section it is an error.
 
 ## Reading rules
 
