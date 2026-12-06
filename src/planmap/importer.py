@@ -171,7 +171,7 @@ def _title(text: str) -> tuple[str | None, str | None]:
     try:
         return model.one_line(text, "title"), None
     except PlanmapError as error:
-        return model.one_line(model._REFUSED_LINE.sub("?", text)), str(error)
+        return model.one_line(model.mark_refused(text)), str(error)
 
 
 def _intermediate_heading(match, number: int, parsed: Parsed) -> Entry | None:

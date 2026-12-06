@@ -13,7 +13,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path, PurePath
 
-from . import model, osfiles, store
+from . import display, model, osfiles, store
 from .errors import PlanmapError
 
 GIT_SECONDS = 30
@@ -112,7 +112,7 @@ def _below(path: Path, root: Path) -> str | None:
     while path != path.parent:
         parts.append(path.name)
         path = path.parent
-        if store._same(path, root):
+        if store.same_directory(path, root):
             return "/".join(reversed(parts))
     return None
 
@@ -130,7 +130,7 @@ class Checker:
     def __init__(self, root: Path | None, files: list[SourceFile] | None = None):
         self.root = root
         self.files = files or []
-        self._git: tuple[str | None, str | None] | None = None  # program, why it cannot be used
+        self._git: tuple[str | None, str | None, str] | None = None  # program, why it cannot be used, top level
         self._commits: dict[str, str | None] = {}
 
     def find(self, ref: Ref) -> SourceFile | None:
@@ -166,24 +166,33 @@ class Checker:
     def _check_commit(self, name: str) -> str | None:
         if self._git is None:
             self._git = self._find_repository()
-        program, trouble = self._git
+        program, trouble, top = self._git
         if trouble:
             return trouble
         if name not in self._commits:
             done = self._run(program, "rev-parse", "--verify", f"{name}^{{commit}}")
             # A branch or tag may be named like a hash: only the commit with that hash counts.
             found = done is not None and done.returncode == 0 and done.stdout.strip().startswith(name.lower())
-            self._commits[name] = None if found else "no such commit in the repository of the project"
+            self._commits[name] = None if found else f"no such commit in the repository at {top}"
         return self._commits[name]
 
-    def _find_repository(self) -> tuple[str | None, str | None]:
+    def _find_repository(self) -> tuple[str | None, str | None, str]:
         program = _find_git()
         if program is None or self.root is None:
-            return None, "not checked, git is not available"
+            return None, "not checked, git is not available", ""
         done = self._run(program, "rev-parse", "--git-dir")
-        if done is None or done.returncode != 0:
-            return None, "not checked, no usable git repository at the project root"
-        return program, None
+        top = self._run(program, "rev-parse", "--show-toplevel") if done and done.returncode == 0 else None
+        if top is None or top.returncode != 0 or not top.stdout.strip():
+            return None, "not checked, no usable git repository at the project root", ""
+        path = top.stdout.strip()
+        shown = display.safe(path)
+        try:
+            foreign = store.cannot_be_project(Path(path).resolve())
+        except (OSError, RuntimeError, ValueError):
+            foreign = False
+        if foreign:  # a repository of the home directory (dotfiles) says nothing about this project
+            return None, f"not checked, the repository around the project is not its own ({shown})", shown
+        return program, None, shown
 
     def _run(self, program: str, *arguments: str) -> subprocess.CompletedProcess | None:
         # GIT_* could point at another repository; the rest keeps git away from the network,

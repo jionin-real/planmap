@@ -35,7 +35,7 @@ def find_root(start: Path) -> Path | None:
     None also if that directory cannot be a project.
     """
     nearest = _nearest(start)
-    return None if nearest is None or _cannot_be_project(nearest) else nearest
+    return None if nearest is None or cannot_be_project(nearest) else nearest
 
 
 def _nearest(start: Path) -> Path | None:
@@ -51,7 +51,7 @@ def _nearest(start: Path) -> Path | None:
 _NOT_A_PROJECT = "the home directory, folders above it and the file system root cannot be a project"
 
 
-def _cannot_be_project(directory: Path) -> bool:
+def cannot_be_project(directory: Path) -> bool:
     """The home directory, every folder above it and the file system root.
 
     A plan there would be seen from every folder below. `directory` is resolved.
@@ -75,10 +75,10 @@ def _homes() -> list[Path]:
 
 def _at_or_below(path: Path, directory: Path) -> bool:
     """Is `path` that directory or inside it? Both are resolved."""
-    return any(_same(step, directory) for step in (path, *path.parents))
+    return any(same_directory(step, directory) for step in (path, *path.parents))
 
 
-def _same(first: Path, second: Path) -> bool:
+def same_directory(first: Path, second: Path) -> bool:
     """One directory, however it is spelled: a file system may ignore letter case."""
     if first == second:
         return True
@@ -94,7 +94,7 @@ def require_root(start: Path) -> Path:
     nearest = _nearest(start)
     if nearest is None:
         raise PlanmapError(f"no {DIR_NAME}/ found from {start}; run 'planmap init' in the project root")
-    if _cannot_be_project(nearest):
+    if cannot_be_project(nearest):
         raise PlanmapError(
             f"{nearest / DIR_NAME} is ignored: {_NOT_A_PROJECT}; run 'planmap init' in the project folder"
         )
@@ -134,7 +134,7 @@ class Binding:
 
 def init(root: Path) -> bool:
     """Create .planmap/ in `root`. Returns False if it already existed."""
-    if _cannot_be_project(root.resolve()):
+    if cannot_be_project(root.resolve()):
         raise PlanmapError(f"{root}: {_NOT_A_PROJECT}")
     base = root / DIR_NAME
     existed = os.path.lexists(base)

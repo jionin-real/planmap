@@ -13,7 +13,7 @@ from unittest import mock
 
 from tests.helpers import ProjectCase, git, symlink
 
-from planmap import importer, model, sources
+from planmap import importer, model, sources, store
 from planmap.cli import main
 from planmap.errors import PlanmapError
 
@@ -418,3 +418,42 @@ class IdTest(ImportCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RepositoryOwnershipTest(ImportCase):
+    def project_in(self, home):
+        """A project in a folder of `home`; `home` itself is a repository (dotfiles)."""
+        work = home / "work"
+        work.mkdir(exist_ok=True)
+        self.work = work
+        store.init(work)
+        os.chdir(work)
+        return work
+
+    def import_in(self, text, work):
+        (work / "converted.md").write_text(text, encoding="utf-8")
+        return self.run_cli("import", "converted.md", "--write")
+
+    def test_a_repository_of_the_home_directory_is_not_consulted(self):
+        home = self.elsewhere()
+        head = self.repository(home)
+        os.environ.update(HOME=str(home), USERPROFILE=str(home))
+        work = self.project_in(home)
+        code, out = self.import_in(converted(("A-1", f"commit:{head}")), work)
+        self.assertEqual(code, 0, out)
+        self.assertIn("not checked, the repository around the project is not its own", out)
+        self.assertIn(str(home), out)
+        self.assertEqual(store.Project(work).load().task("A-1").basis, "assumed")
+
+    def test_a_repository_of_its_own_passes_and_names_itself_when_a_commit_is_missing(self):
+        home = self.elsewhere()
+        os.environ.update(HOME=str(home), USERPROFILE=str(home))
+        work = home / "work"
+        work.mkdir()
+        head = self.repository(work)
+        store.init(work)
+        os.chdir(work)
+        code, out = self.import_in(converted(("A-1", f"commit:{head}"), ("A-2", "commit:ffff0000")), work)
+        self.assertIn(f"no such commit in the repository at {work}", out)
+        self.assertEqual(store.Project(work).load().task("A-1").basis, None)
+        self.assertEqual(store.Project(work).load().task("A-2").basis, "assumed")
