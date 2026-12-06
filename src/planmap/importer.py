@@ -362,6 +362,8 @@ class Plan:
     skipped: list[Entry]
     invalid: list[Entry]
     similar: list[str]
+    unwritten: list[Entry] = field(default_factory=list)  # ready, but the system failed before they were written
+    failure: str = ""
 
 
 def plan(parsed: Parsed, snapshot, checker: sources.Checker | None = None) -> Plan:
@@ -591,10 +593,16 @@ def write(project: store.Project, parsed: Parsed, skip_invalid: bool,
         if result.invalid and not skip_invalid:
             return result
         author = env_actor()
-        for entry in result.ready:
+        for number, entry in enumerate(result.ready):
             if isinstance(entry.record, Task):
                 entry.record.created_by = author
-            project.save(entry.record, create=True)
+            try:
+                project.save(entry.record, create=True)
+            except OSError as error:  # the files written so far stay; a second run does the rest
+                result.unwritten = result.ready[number:]
+                result.ready = result.ready[:number]
+                result.failure = f"{error.strerror or error} ({entry.record.id})"
+                break
     return result
 
 
@@ -811,10 +819,16 @@ def run(project: store.Project, file: str, *, source: list[str] | None = None, w
     else:
         result, written = plan(parsed, before, checker), False
     recons = reconcile(result, before, checker, id_pattern)
-    if written:
+    if result.failure:
+        ids = lambda entries: ", ".join(e.record.id for e in entries) or "none"
+        outcome = (f"error: writing stopped: {result.failure}\n"
+                   f"Written ({len(result.ready)}): {ids(result.ready)}\n"
+                   f"Not written ({len(result.unwritten)}): {ids(result.unwritten)}\n"
+                   "Run the same command again: the records written are skipped.")
+    elif written:
         outcome = f"Files written: {len(result.ready)}. Check with: planmap validate"
     elif write_files:
         outcome = "Nothing written: some records have errors. Fix them or add --skip-invalid."
     else:
         outcome = "This is a preview, nothing was written. Add --write to write."
-    return f"{report(result, written, recons)}\n\n{outcome}", bool(result.invalid)
+    return f"{report(result, written, recons)}\n\n{outcome}", bool(result.invalid or result.failure)
