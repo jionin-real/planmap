@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from . import model, similar, sources, store
+from . import journal, model, similar, sources, store
 from .errors import PlanmapError
 from .graph import Graph
 from .model import CHECK_STATUSES, CLOSED_STATUSES, EFFORTS, STATUSES, Check, Decision, Task
@@ -383,6 +383,7 @@ class Plan:
     similar: list[str]
     unwritten: list[Entry] = field(default_factory=list)  # ready, but the system failed before they were written
     failure: str = ""
+    journal_warning: str | None = None
 
 
 def plan(parsed: Parsed, snapshot, checker: sources.Checker | None = None) -> Plan:
@@ -613,16 +614,19 @@ def write(project: store.Project, parsed: Parsed, skip_invalid: bool,
         if result.invalid and not skip_invalid:
             return result
         author = env_actor()
+        events = []
         for number, entry in enumerate(result.ready):
             if isinstance(entry.record, Task):
                 entry.record.created_by = author
             try:
                 project.save(entry.record, create=True)
+                events.append(journal.event("import", entry.record, None, author))
             except OSError as error:  # the files written so far stay; a second run does the rest
                 result.unwritten = result.ready[number:]
                 result.ready = result.ready[:number]
                 result.failure = f"{error.strerror or error} ({entry.record.id})"
                 break
+        result.journal_warning = journal.write(project, events)
     return result
 
 
@@ -851,4 +855,6 @@ def run(project: store.Project, file: str, *, source: list[str] | None = None, w
         outcome = "Nothing written: some records have errors. Fix them or add --skip-invalid."
     else:
         outcome = "This is a preview, nothing was written. Add --write to write."
+    if result.journal_warning:
+        outcome += f"\nwarning: {result.journal_warning}"
     return f"{report(result, written, recons)}\n\n{outcome}", bool(result.invalid or result.failure)

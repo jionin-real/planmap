@@ -12,7 +12,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import __version__, model, ops, query
+from . import __version__, journal, model, ops, query
 from .errors import PlanmapError
 from .model import CHECK_STATUSES, EFFORTS, STATUSES
 from .store import Binding, Project
@@ -88,8 +88,9 @@ TOOLS = [
     },
     {
         "name": "get",
-        "description": "One task or decision in full, with blockers, children and rev.",
-        "inputSchema": _object({"id": _str(), "body_offset": _int()}, ("id",)),
+        "description": "One task or decision in full, with blockers, children and rev; history adds its latest changes.",
+        "inputSchema": _object({"id": _str(), "body_offset": _int(), "history": {"type": "boolean", "description": "last 3 changes"}},
+                               ("id",)),
     },
     {
         "name": "add",
@@ -130,9 +131,10 @@ TOOLS = [
     },
     {
         "name": "overview",
-        "description": "Counts, in progress, open, done, deferred, rejected, decisions (each cut at limit; section/offset page one), for designing new tasks.",
+        "description": "Counts, in progress, open, done, deferred, rejected, decisions (each cut at limit; section/offset page one), for designing new tasks; section=changes: the journal.",
         "inputSchema": _object({
-            "section": _str(enum=["open", "done", "deferred", "rejected", "decisions", "failed_checks"]),
+            "section": _str(enum=["open", "done", "deferred", "rejected", "decisions", "failed_checks", "changes"]),
+            "since": _str("changes: YYYY-MM-DD or a time from the journal"),
             **PAGING,
         }),
     },
@@ -186,8 +188,17 @@ def call_tool(project: Project, name: str, args: dict, actor: str | None = None)
     if name == "search":
         return query.render_search(project.load(), me=actor, **args)
     if name == "get":
-        return query.render_get(project.load(), args.pop("id"), me=actor, **args)
+        record_id = args.pop("id")
+        history = journal.read(project, record_id, last=query.HISTORY_EVENTS) if args.pop("history", False) else None
+        return query.render_get(project.load(), record_id, me=actor, history=history, **args)
     if name == "overview":
+        since = args.pop("since", None)
+        if args.get("section") == "changes":
+            args.pop("section")
+            since = journal.parse_since(since)
+            return query.render_changes(journal.read(project, since=since), since, **args)
+        if since is not None:
+            raise PlanmapError("since goes with section=changes")
         return query.render_overview(project.load(), ops.today(), me=actor, **args)
     if name == "add":
         return ops.add_reply(project, actor=actor, **args)

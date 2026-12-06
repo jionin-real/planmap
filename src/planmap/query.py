@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 
-from . import similar
+from . import display, journal, similar
 from .errors import PlanmapError
 from .graph import Graph, due_checks
 from .model import OPEN_STATUSES, Decision, Task
@@ -213,7 +213,8 @@ def render_search(snapshot: Snapshot, query: str = "", status: str | None = None
     return "\n".join(out)
 
 
-def render_get(snapshot: Snapshot, record_id: str, body_offset: int = 0, me: str | None = None) -> str:
+def render_get(snapshot: Snapshot, record_id: str, body_offset: int = 0, me: str | None = None,
+               history: journal.Reading | None = None) -> str:
     if body_offset < 0:
         raise PlanmapError("body_offset must be >= 0")
     key = record_id.casefold()
@@ -277,12 +278,49 @@ def render_get(snapshot: Snapshot, record_id: str, body_offset: int = 0, me: str
         end = body_offset + len(chunk)
         if end < len(body):
             out.append(f"(description {body_offset}-{end} of {len(body)} chars, next body_offset={end})")
+    if history is not None:
+        out.append(f"## history (last {HISTORY_EVENTS})")
+        events = history.newest_first()[:HISTORY_EVENTS]
+        out.extend(map(event_line, events) if events else ["no history"])
+        out.extend(f"warning: journal {note}" for note in history.notes())
     return "\n".join(out)
+
+
+HISTORY_EVENTS = 3
+EVENT_CHARS = 200
+
+
+def event_line(event: journal.Event) -> str:
+    """`2026-12-06 10:00 agent-a T-1 status idea→approved; title …`"""
+    parts = [event.op] if event.op != "update" else []
+    for name, (before, after) in event.changes.items():
+        if before is None:
+            parts.append(f"{name} {after if after is not None else '-'}")
+        else:
+            parts.append(f"{name} {before}→{after if after is not None else '-'}")
+    if event.body:
+        parts.append("description")
+    head = f"{event.t[:10]} {event.t[11:16]} {event.by or '-'} {event.id}"
+    return display.safe(clip(f"{head} {'; '.join(parts)}".rstrip(), EVENT_CHARS))
+
+
+def render_changes(reading: journal.Reading, since: journal.Since | None, limit: int = DEFAULT_LIMIT,
+                   offset: int = 0) -> str:
+    """Events of the journal, newest first, and the call that asks for what comes after them."""
+    limit = clamp_limit(limit, offset)
+    events = [e for e in reading.newest_first() if since is None or since.admits(e.t)]
+    notes = [f"warning: journal {note}" for note in reading.notes()]
+    if not events:
+        return "\n".join([f"no changes since {since.text if since else 'the beginning'}", *notes])
+    shown, footer = page([event_line(e) for e in events], limit, offset)
+    heading = f"changes since {since.text}" if since else "changes"
+    return "\n".join([f"{heading} ({len(events)}):", *shown, *([footer] if footer else []), *notes,
+                      f"next: overview section=changes since={events[0].t}"])
 
 
 OVERVIEW_CHECKS = 3  # nearest pending checks on the first page of `overview`
 OVERVIEW_BLOCKERS = 3  # tasks that hold back the most others
-OVERVIEW_SECTIONS = ("open", "done", "deferred", "rejected", "decisions", "failed_checks")
+OVERVIEW_SECTIONS = ("open", "done", "deferred", "rejected", "decisions", "failed_checks")  # not "changes": the journal
 OVERVIEW_HEADINGS = {"open": "open", "done": "done, latest first", "deferred": "deferred",
                      "rejected": "rejected, latest first", "decisions": "decisions, latest first",
                      "failed_checks": "failed checks"}

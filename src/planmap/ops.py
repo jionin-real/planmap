@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import copy
 import datetime as dt
 import os
 import secrets
 
-from . import model, query, similar, store
+from . import journal, model, query, similar, store
 from .errors import PlanmapError
 from .graph import Graph
 from .model import ACTOR_MAX, CLOSED_STATUSES, STATUSES, Check, Claim, Decision, Task
@@ -52,6 +53,18 @@ def _claim_for(actor: str, minutes: int) -> Claim:
 
 def _claimed(task_id: str, claim: Claim) -> str:
     return f"{task_id} is claimed by {claim.holder} until {claim.until}"
+
+
+def _journal(notes: list[str] | None, project: store.Project, events: list) -> None:
+    """Record the events; a failure becomes a warning, the change stands (decision 34)."""
+    warning = journal.write(project, events)
+    if warning and notes is not None:
+        notes.append(warning)
+
+
+def _last(warnings: list[str]) -> list[str]:
+    """The warning about the journal comes last."""
+    return sorted(warnings, key=lambda text: text.startswith("journal not written"))
 
 
 def _title(value) -> str:
@@ -133,7 +146,8 @@ def _new_or_given_id(snapshot, given: str | None, prefix: str) -> str:
 def add_task(project: store.Project, title: str, *, task_id: str | None = None, status: str = "idea",
              parent: str | None = None, depends_on: list[str] | None = None, description: str = "",
              checks: list[dict] | None = None, force: bool = False, actor: str | None = None,
-             **fields) -> Task:
+             notes: list[str] | None = None, **fields) -> Task:
+    """Create a task. A warning about the journal, if any, is added to `notes`."""
     title = _title(title)
     if fields.get("effort") == "":  # only an update can clear
         model.check_choice("", tuple(model.EFFORTS), "effort")
@@ -162,11 +176,13 @@ def add_task(project: store.Project, title: str, *, task_id: str | None = None, 
             claim = _claim_for(actor, CLAIM_MINUTES)
         with project.claiming(task.id, claim):
             project.save(task, create=True)
+        _journal(notes, project, [journal.event("add", task, None, actor)])
     return task
 
 
 def add_decision(project: store.Project, title: str, why: str, *, decision_id: str | None = None,
-                 date: str | None = None, force: bool = False) -> Decision:
+                 date: str | None = None, force: bool = False, actor: str | None = None,
+                 notes: list[str] | None = None) -> Decision:
     title = _title(title)
     body = model.clean_body(why)
     if not body:
@@ -182,6 +198,7 @@ def add_decision(project: store.Project, title: str, why: str, *, decision_id: s
             date=model.check_date(date, "date") if date else today().isoformat(),
         )
         project.save(decision, create=True)
+        _journal(notes, project, [journal.event("add", decision, None, actor)])
     return decision
 
 
@@ -197,6 +214,7 @@ def update_task(project: store.Project, task_id: str, *, rev: str | None = None,
     if claim is not None and not 0 <= claim <= CLAIM_MAX_MINUTES:
         raise PlanmapError(f"claim must be 0 (release) or 1-{CLAIM_MAX_MINUTES} minutes, got {claim}")
     warnings: list[str] = []
+    warnings_journal: list[str] = []
     with project.lock():
         snapshot = project.load()
         task = snapshot.task(task_id)
@@ -205,6 +223,7 @@ def update_task(project: store.Project, task_id: str, *, rev: str | None = None,
                 raise PlanmapError("decisions are not edited; add a new decision that replaces it")
             _existing(snapshot, task_id, "update")
         before = model.serialize_task(task)
+        old = copy.deepcopy(task)
 
         if "description" in fields and rev != task.rev:
             raise PlanmapError(
@@ -292,6 +311,10 @@ def update_task(project: store.Project, task_id: str, *, rev: str | None = None,
         with project.claiming(task.id, new_claim):
             if model.serialize_task(task) != before:
                 project.save(task)
+                journaled = journal.event("update", task, old, actor)
+            else:
+                journaled = None
+        _journal(warnings_journal, project, [journaled])
         if release and not project.remove_claim(task.id):
             warnings.append("the claim file could not be removed, run 'planmap validate'")
         if foreign:
@@ -299,7 +322,7 @@ def update_task(project: store.Project, task_id: str, *, rev: str | None = None,
                 warnings.append(f"claim taken from {foreign.holder}")
             else:
                 warnings.append(_claimed(task.id, foreign))
-    return task, warnings
+    return task, warnings + warnings_journal
 
 
 # changes that answer with text
@@ -316,19 +339,20 @@ def add_reply(project: store.Project, title: str, *, kind: str = "task", force: 
             if extra:
                 raise PlanmapError(f"a decision takes only title, description, id; got {', '.join(extra)}")
             record = add_decision(
-                project, title, fields.get("description", ""), decision_id=record_id, force=force
+                project, title, fields.get("description", ""), decision_id=record_id, force=force,
+                actor=actor, notes=warnings
             )
         else:
-            record = add_task(project, title, task_id=record_id, force=force, actor=actor, **fields)
+            record = add_task(project, title, task_id=record_id, force=force, actor=actor, notes=warnings, **fields)
             if record.status == "in_progress" and not actor:
                 warnings.append(NO_CLAIM)
     except SimilarTitles as found:
         return NotCreated(query.render_similar(project.load(), found.matches, actor))
-    return query.render_created(record, warnings)
+    return query.render_created(record, _last(warnings))
 
 
 def update_reply(project: store.Project, task_id: str, *, actor: str | None = None, **fields) -> str:
     task, warnings = update_task(project, task_id, actor=actor, **fields)
     if fields.get("status") == "in_progress" and not actor:
         warnings.append(NO_CLAIM)
-    return query.render_updated(project.load(), task, warnings, actor)
+    return query.render_updated(project.load(), task, _last(warnings), actor)
