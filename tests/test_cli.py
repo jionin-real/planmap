@@ -20,6 +20,7 @@ from planmap.model import Check, Claim, Decision
 
 ACTOR = "tester#1"
 CLAIM_TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
+JOURNAL_TIME = re.compile(r'"t":"[^"]*"')
 POSITIONAL = {("search", "query"), ("get", "id"), ("update", "id"), ("add", "title")}
 
 
@@ -220,7 +221,7 @@ class SameAnswersTest(CliCase):
 
     @staticmethod
     def files(root):
-        return {name: CLAIM_TIME.sub("T", data.decode("utf-8")) if data is not None else None
+        return {name: JOURNAL_TIME.sub('"t":"T"', CLAIM_TIME.sub("T", data.decode("utf-8"))) if data is not None else None
                 for name, data in tree(root).items()}
 
     def test_confirm(self):

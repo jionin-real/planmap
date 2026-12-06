@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from . import osfiles
+from . import journal, osfiles
 from .graph import Graph
 from .model import OPEN_STATUSES
 from .store import CLAIMS, DIR_NAME, FORMAT_NAME, KINDS, Project, Snapshot
@@ -44,7 +44,7 @@ def validate(project: Project) -> tuple[Snapshot, list[str], list[str]]:
         if task is None or task.id != name:
             warnings.append(f"{DIR_NAME}/{CLAIMS}/{name}: claim of a task that does not exist")
 
-    expected = {".gitignore", ".lock", FORMAT_NAME, CLAIMS, *KINDS.values()}
+    expected = {".gitignore", ".lock", FORMAT_NAME, CLAIMS, journal.FOLDER, *KINDS.values()}
     for path in sorted(project.base.iterdir()):
         if path.name not in expected:
             warnings.append(f"{DIR_NAME}/{path.name}: unexpected entry, planmap ignores it")
@@ -61,6 +61,9 @@ def validate(project: Project) -> tuple[Snapshot, list[str], list[str]]:
             for path in sorted(directory.iterdir()):
                 if path.suffix != ".md" and path.name != ".gitkeep":
                     warnings.append(f"{project.relative(path)}: unexpected file, planmap ignores it")
+    reading = journal.read(project)
+    warnings.extend(f"{note}" for note in reading.notes())
+    warnings.extend(f"{name}: unexpected file, planmap ignores it" for name in reading.unexpected)
     return snapshot, errors, warnings
 
 

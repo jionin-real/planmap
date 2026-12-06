@@ -96,6 +96,10 @@ if not WINDOWS:
     def open_lock(path) -> int:
         return _open(path, os.O_RDWR | os.O_CREAT)
 
+    def open_append(path) -> int:
+        """The file itself, created if missing, every write going to its end; never a link."""
+        return _open(path, os.O_RDWR | os.O_CREAT | os.O_APPEND)
+
     @contextlib.contextmanager
     def locked(handle: int):
         """Wait for the exclusive lock. The system frees it if the holder dies."""
@@ -174,6 +178,13 @@ else:
         return _patiently(
             lambda: _open(path, _GENERIC_READ | _GENERIC_WRITE, _SHARE_READ | _SHARE_WRITE,
                           _OPEN_ALWAYS, os.O_RDWR),
+            WRITE_PATIENCE)
+
+    def open_append(path) -> int:
+        """The file itself, created if missing, every write going to its end; never a link."""
+        share = _SHARE_READ | _SHARE_WRITE | _SHARE_DELETE
+        return _patiently(
+            lambda: _open(path, _GENERIC_READ | _GENERIC_WRITE, share, _OPEN_ALWAYS, os.O_RDWR | os.O_APPEND),
             WRITE_PATIENCE)
 
     @contextlib.contextmanager

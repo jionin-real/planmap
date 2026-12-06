@@ -135,6 +135,7 @@ def _add_tool_commands(commands) -> None:
     get = command("get", "one task or decision in full")
     get.add_argument("id")
     get.add_argument("--body-offset", type=_integer)
+    get.add_argument("--history", action="store_true", help="add its last 3 changes")
 
     add = command("add", "create a task or record a decision (exit code 1: similar titles, nothing created)")
     add.add_argument("title")
@@ -161,8 +162,9 @@ def _add_tool_commands(commands) -> None:
     update.add_argument("--claim", type=_integer, help="minutes to hold; 0 frees")
     update.add_argument("--confirm", action="store_true", help="clear 'assumed'")
 
-    overview = command("overview", "done, open, deferred, rejected and decisions")
-    overview.add_argument("--section", help="open, done, deferred, rejected, decisions or failed_checks")
+    overview = command("overview", "counts, in progress, open, done, deferred, rejected, decisions; --section changes: the journal")
+    overview.add_argument("--section", help="open, done, deferred, rejected, decisions, failed_checks or changes")
+    overview.add_argument("--since", help="with changes: YYYY-MM-DD or a time from the journal")
     paging(overview)
 
 
