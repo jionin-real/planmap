@@ -159,6 +159,8 @@ claude mcp remove --scope project planmap
 claude mcp remove --scope local planmap
 ```
 
+Afterwards `.mcp.json` stays with an empty `"mcpServers"`. If it was created for planmap and holds nothing else, it can be deleted.
+
 For Codex, delete the `[mcp_servers.planmap]` section from `.codex/config.toml` in the project. If the file is then empty and was created for planmap, it can be deleted too. If planmap was ever connected at user level, also run `claude mcp remove --scope user planmap` and `codex mcp remove planmap` (this one edits the user's Codex settings, so ask first).
 
 Remove the program:
@@ -178,5 +180,7 @@ If it was never committed (`git rm` then says the path matches no file), delete 
 ```bash
 rm -r .planmap
 ```
+
+`git rm` may leave ignored files (`.lock`, `claims/`); then delete the rest of the folder by hand with the `rm -r .planmap` command above.
 
 Also remove the planmap block from `AGENTS.md` or `CLAUDE.md`.

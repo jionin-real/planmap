@@ -233,12 +233,15 @@ class ReadOnly(DoctorCase):
         events = json.loads(stderr[stderr.index("AUDIT") + 5:])
         allowed = [self.project.resolve(), Path(SRC).resolve(),
                    *(Path(sysconfig.get_path(name)).resolve() for name in ("stdlib", "platstdlib", "purelib", "platlib")),
-                   Path(sys.prefix).resolve(), Path(sys.base_prefix).resolve(), Path(sys.exec_prefix).resolve()]
+                   Path(sys.prefix).resolve(), Path(sys.base_prefix).resolve(), Path(sys.exec_prefix).resolve(),
+                   Path(sys.base_exec_prefix).resolve()]
         for event, path in events:
             self.assertNotIn(event, ("subprocess.Popen", "os.system", "os.exec"), path)
             if not path or path.isdigit() or event == "open" and not isinstance(path, str):
                 continue
-            full = Path(os.path.abspath(path))
+            full = Path(os.path.realpath(path))
+            if full == Path("/dev/urandom").resolve():  # random numbers, opened by Python itself
+                continue
             self.assertTrue(any(full == a or a in full.parents for a in allowed), f"{event} {path}")
         self.assertNotIn("beta", "".join(path for _, path in events))
         self.assertNotIn(".claude.json", "".join(path for _, path in events))
