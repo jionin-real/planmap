@@ -6,7 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from . import __version__, importer, ops, query, server, store, validate
+from . import __version__, doctor, importer, ops, query, server, store, validate
 from .errors import PlanmapError
 from .model import STATUSES
 
@@ -35,6 +35,12 @@ def cmd_import(args) -> int:
 
 def cmd_validate(args) -> int:
     text, failed = validate.report(store.Project.discover(Path(args.root)))
+    print(text)
+    return 1 if failed else 0
+
+
+def cmd_doctor(args) -> int:
+    text, failed = doctor.report(Path(args.root))
     print(text)
     return 1 if failed else 0
 
@@ -185,6 +191,10 @@ def build_parser() -> argparse.ArgumentParser:
     check = commands.add_parser("validate", help="check the files in .planmap/")
     check.add_argument("--root", default=".", help="where to look for the project")
     check.set_defaults(run=cmd_validate)
+
+    diagnose = commands.add_parser("doctor", help="check the installation and the project's connection files (read-only)")
+    diagnose.add_argument("--root", default=".", help="where to look for the project")
+    diagnose.set_defaults(run=cmd_doctor)
 
     _add_tool_commands(commands)
 
