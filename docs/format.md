@@ -22,7 +22,8 @@ and the tool list still answer. The check is repeated under the writer lock.
 
 ## Ids
 
-`[A-Za-z0-9_.-]`, 1 to 64 characters, starting with a letter or digit, no `..`.
+`[A-Za-z0-9_.-]`, 1 to 64 characters, starting with a letter or digit and ending
+with a letter, digit or `_` (Windows drops a trailing dot), no `..`.
 A name Windows reserves for a device is refused on every system: `CON`, `PRN`,
 `AUX`, `NUL`, `COM0` to `COM9`, `LPT0` to `LPT9`, ignoring case, also with an
 extension (`nul.txt`): the part before the first dot decides. A file with such a
