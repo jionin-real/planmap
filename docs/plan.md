@@ -58,6 +58,7 @@ Commit hashes in this file are after the authorship rewrite.
 
 | ID | Task | ROI | Depends on | Status | Commit |
 |---|---|---|---|---|---|
+| P-24 | fixes before others use it: `update` without `rev` shows what it replaced (R-6), titles that look like marks (R-22), `commit:` against a foreign repository (R-8), hints in the CLI's own words, a claim left on a task that is not in progress, private names, a comma in `source`, Python 3.12 and 3.13 in CI | 4/M = 2 | P-23 | prompt issued | |
 | U-01 | a mock-up of the local UI for approval | 3/S = 3 | P-23 | waiting | |
 | U-02 | a local server and viewing | 3/M = 1.5 | U-01 | waiting | |
 | U-03 | adding and editing | 4/M = 2 | U-02 | waiting | |
