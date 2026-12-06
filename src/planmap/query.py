@@ -7,7 +7,7 @@ import datetime as dt
 from . import display, journal, similar
 from .errors import PlanmapError
 from .graph import Graph, due_checks
-from .model import OPEN_STATUSES, Decision, Task
+from .model import EFFORTS, OPEN_STATUSES, Decision, Task
 from .store import Snapshot
 
 DEFAULT_LIMIT = 10
@@ -403,6 +403,110 @@ def render_overview(snapshot: Snapshot, today: dt.date, section: str | None = No
             out.extend(lines[:limit])
             if len(lines) > limit:
                 out.append(f"(+{len(lines) - limit}: overview section={name} offset={limit})")
+    return "\n".join(out)
+
+
+PROGRESS_WEEKS = 4  # windows of 7 days that end today
+STUCK_DAYS = 14  # in progress with no change for more than this many days
+STUCK_SHOWN = 5
+DEFAULT_EFFORT = "M"  # weighs as M, and is counted as "without effort"
+UNGROUPED = "(ungrouped)"
+
+
+def _weight(task: Task) -> int:
+    return EFFORTS[task.effort or DEFAULT_EFFORT]
+
+
+def _share(done: int, total: int) -> str:
+    return f"{done}/{total}" + (f" ({round(100 * done / total)}%)" if total else "")
+
+
+def _age(day: str | None, today: dt.date) -> int | None:
+    """Days from a YYYY-MM-DD date to today; None if there is no usable date."""
+    try:
+        return (today - dt.date.fromisoformat(day[:10])).days if day else None
+    except ValueError:
+        return None
+
+
+def render_progress(snapshot: Snapshot, today: dt.date, reading: journal.Reading, limit: int = DEFAULT_LIMIT,
+                    offset: int = 0, me: str | None = None) -> str:
+    """Done by count and by weight (S=1, M=2, L=4), by group, the last 4 weeks, stuck work, checks.
+
+    Counted: every task but the deferred and rejected ones. A group is the topmost parent
+    of a task; the group itself is not counted. `reading` is the journal, read by the caller.
+    """
+    limit = clamp_limit(limit, offset)
+    graph = Graph(snapshot, me)
+    tasks = list(snapshot.tasks.values())
+    counted = [t for t in tasks if t.status not in ("deferred", "rejected")]
+    done = [t for t in counted if t.status == "done"]
+    weight, done_weight = sum(map(_weight, counted)), sum(map(_weight, done))
+    out = problem_note(snapshot)
+    out.append(f"done {_share(len(done), len(counted))}, weight {_share(done_weight, weight)}"
+               + (f"; {sum(not t.effort for t in counted)} without effort" if any(not t.effort for t in counted) else ""))
+    out.append(f"deferred {sum(t.status == 'deferred' for t in tasks)}, "
+               f"rejected {sum(t.status == 'rejected' for t in tasks)}")
+
+    groups: dict[str, list[Task]] = {}
+    for task in counted:
+        ancestors = graph.ancestors(task)
+        top = ancestors[-1] if ancestors else task
+        if top is task:
+            if graph.children.get(task.id.casefold()):
+                continue  # a group's own task is not counted in it
+            groups.setdefault(UNGROUPED, []).append(task)
+        else:
+            groups.setdefault(top.id, []).append(task)
+    rows = []
+    for name, members in groups.items():
+        total = sum(map(_weight, members))
+        finished = [t for t in members if t.status == "done"]
+        left = total - sum(map(_weight, finished))
+        title = snapshot.tasks[name.casefold()].title if name != UNGROUPED else ""
+        label = name if name == UNGROUPED else f"{name} {clip(title, NOTE_CHARS)}"
+        rows.append((-left, name.casefold(), f"{label} {len(finished)}/{len(members)}, "
+                     f"weight {sum(map(_weight, finished))}/{total}"))
+    rows.sort(key=lambda row: row[:2])
+    shown, footer = page([row[2] for row in rows], limit, offset)
+    out.append(f"groups ({len(rows)}):")
+    out.extend(shown + ([footer] if footer else []))
+
+    windows = [[0, 0] for _ in range(PROGRESS_WEEKS)]
+    undated = 0
+    for task in done:
+        age = _age(task.closed, today)
+        if age is None:
+            undated += 1
+        elif 0 <= age < 7 * PROGRESS_WEEKS:
+            windows[age // 7][0] += 1
+            windows[age // 7][1] += _weight(task)
+    for number_, (count, size) in enumerate(windows):
+        out.append(f"closed {7 * number_}-{7 * number_ + 6} days ago: {count} done, weight {size}")
+    out.append(f"per week: {number(sum(w[0] for w in windows) / PROGRESS_WEEKS)} done, "
+               f"weight {number(sum(w[1] for w in windows) / PROGRESS_WEEKS)}")
+    if undated:
+        out.append(f"{undated} done without a closing date")
+
+    last: dict[str, str] = {}
+    for event in reading.events:
+        last[event.id.casefold()] = max(event.t, last.get(event.id.casefold(), ""))
+    stuck = []
+    for task in tasks:
+        if task.status == "in_progress":
+            age = _age(last.get(task.id.casefold()) or task.created, today)
+            if age is not None and age > STUCK_DAYS:
+                stuck.append((age, task))
+    stuck.sort(key=lambda item: (-item[0], item[1].id.casefold()))
+    if stuck:
+        out.append(f"stuck, no change for over {STUCK_DAYS} days ({len(stuck)}):")
+        out.extend(f"{t.id} {age} days {clip(t.title, TITLE_CHARS)}" for age, t in stuck[:STUCK_SHOWN])
+
+    pending = [c for t in tasks for c in t.checks if c.status == "pending"]
+    overdue = sum(c.due < today.isoformat() for c in pending)
+    states = [sum(c.status == name for t in tasks for c in t.checks) for name in ("passed", "failed")]
+    out.append(f"checks: pending {len(pending)} (overdue {overdue}), passed {states[0]}, failed {states[1]}")
+    out.extend(f"warning: journal {note}" for note in reading.notes())
     return "\n".join(out)
 
 
