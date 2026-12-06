@@ -10,9 +10,9 @@ Requirements: Python 3.10+, [uv](https://docs.astral.sh/uv/).
 
 ## Platforms
 
-CI (GitHub Actions: `ubuntu-latest`, `windows-latest`, `macos-latest`, each with Python 3.10 and 3.14) runs the tests, the token measurement, an installation of the package with `pip` into a fresh virtual environment, and the installed program: `init`, `add`, `next`, `validate`, `mcp` (`initialize` and `tools/list`).
+CI (GitHub Actions: `ubuntu-latest`, `windows-latest`, `macos-latest`, each with Python 3.10 and 3.14) runs the tests, the token measurement, an installation of the package with `pip` into a fresh virtual environment, and the installed program: `init`, `add`, `next`, `validate`, `mcp` (`initialize` and `tools/list`). It also installs the package with `uv tool install .` (uv from `pip`, temporary uv directories) and runs `planmap --version`, `planmap doctor` outside a project (exit code 1) and `planmap init` with `planmap doctor` in a new project (exit code 0), in bash on every OS.
 
-Not verified in CI: other OS versions; Python 3.11–3.13 (checked by hand on Linux only); installation with uv on Windows and macOS; connecting real clients on Windows and macOS; commands in Windows shells. The Windows notes below follow from the code and its tests; they were not tried by hand on Windows.
+Not verified in CI: other OS versions; Python 3.11–3.13 (checked by hand on Linux only); installation by repository address and tag on Windows and macOS (CI installs from the checkout; the address form was tried by hand on Linux with a local clone only); connecting real clients on Windows and macOS; commands in Windows shells. The Windows notes below follow from the code and its tests; they were not tried by hand on Windows.
 
 Windows differences (examples in this file are written for bash; the PowerShell and `cmd` commands below were not run in CI):
 
