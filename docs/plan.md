@@ -7,7 +7,7 @@ Only the architect chat changes this file.
 
 - The authorship of all commits was rewritten to the GitHub noreply address before the first push (2026-12-06). New commits use the same one: it is set in this repository's settings. In a new clone it has to be set again.
 - The GitHub repository was created on 2026-12-06 with the user's consent, private. Only the user makes it public.
-- The copyright holder in `LICENSE` is "planmap contributors" (decision 38). After P-22, `docs/` is written in English.
+- The copyright holder in `LICENSE` is "planmap contributors" (decision 38). `docs/` is written in English (P-22).
 - CI runs on every push, and the repository is private (about 35 billed minutes per run). A push of documents only should carry `[skip ci]` in the message of the last commit.
 - Token use is not limited by a number (decision 33): the measure is that default answers are noticeably cheaper than reading the whole plan. The data the agent needs for its work matters more than saving.
 
@@ -49,8 +49,8 @@ Commit hashes in this file are after the authorship rewrite.
 | P-19 | before v0.1.0: tolerate `EINVAL` and `ENOTSUP` from directory `fsync`; remove `v?/?` in `next`, `search`, `overview`; `overview` by default again with lists and with the new P-10 lines; the measurement and test relative to the plan text instead of the 3000 limit | 4/S = 4 | P-18, P-10 | accepted | `a966c41`, merge `1c2de64` |
 | P-20 | change journal: `.planmap/journal/`, `get history`, `overview section=changes since=` | 5/M = 2.5 | P-19 | accepted | `a3a26d1`, merge `2e97c6a` |
 | P-21 | progress: `overview section=progress` (by group, weighted by effort, over 4 weeks, stuck tasks, checks) | 4/M = 2 | P-20 | accepted | `6fe825f`, merge `0a63284` |
-| P-12 | English README, `LICENSE` (MIT), history cleanup | 4/S = 4 | P-08, P-15, P-16, P-17, P-18, P-10, P-19, P-20, P-21 | waiting | |
-| P-22 | translating `docs/` into English (plan, decisions, vision, research, architecture), links between documents | 3/M = 1.5 | P-12 | waiting | |
+| P-12 | English README, `LICENSE` (MIT), history cleanup | 4/S = 4 | P-08, P-15, P-16, P-17, P-18, P-10, P-19, P-20, P-21 | accepted | `182c596`, merge `41035a6` |
+| P-22 | translating `docs/` into English (plan, decisions, vision, research, architecture), links between documents | 3/M = 1.5 | P-12 | accepted | `6619420`, merge `c1d374b` |
 | P-13 | v0.1.0: CI on three OSes, a clean install by a fresh agent following `INSTALL.md` | 5/S = 5 | everything above, P-22 | waiting | |
 
 ## After v0.1.0
@@ -83,7 +83,6 @@ Commit hashes in this file are after the authorship rewrite.
 | `--id-pattern` with a catastrophic expression hangs `import` (R-20); the expression is set by the user | P-11 review | after v0.1.0 |
 | Windows and macOS, network file systems, power loss and a real client were not checked by the independent review | P-11 review | P-13 |
 | a path with a comma cannot be written in `source` of the intermediate format; `sources.py` uses the private `store._same` | P-07 and P-11 reports | after v0.1.0 |
-| after translating `docs/` (P-22): remove the marks `[plan: P-12]`, `[plan: P-08]` and similar in `docs/vision.md` and `docs/plan.md`, bring the references to README sections to the English headings; do not change the file name `docs/format.md` (the README refers to it) | P-12 acceptance | P-22 |
 | the author name in all 74 commits matches the OS user name (a nickname like `jionin`), the address is noreply; whether to publish such a name is the user's decision | P-12 acceptance | before publication (user) |
 | merging branches with ids that differ only in case has not been checked on macOS and Windows | P-05 report, P-11 review | P-13 |
 
@@ -120,11 +119,12 @@ Commit hashes in this file are after the authorship rewrite.
 - P-20, 2026-12-06: CI 47626658693 is green in six jobs; 337 tests on Python 3.14, 3.13, 3.12, 3.10; measurement: descriptions grew by 222 characters (+56 tokens typical, +74 pessimistic), ratio to the plan text 3.1%. Independently: a scenario of 20 calls (`init`, `add`, `update`, `next`, `search`, `get`, `overview`, `validate`, refusals) matched on master and on the branch, except for temporary paths and the claim expiry; the journal has the expected events (including `closed`, `checks`, `body`), `get --history` shows the last three, `overview --section changes --since` is correct and gives `next:`; a broken half line: the next record starts on a new line, `validate` warns; conflict markers are skipped; a journal that is a link and a folder that is a link are neither read nor written, a task change is saved with a warning. Not checked: Windows and macOS outside CI, a real client.
 - P-21, 2026-12-06: CI 47636316116 is green in six jobs; 356 tests on Python 3.14, 3.13, 3.12, 3.10; descriptions grew by 21 characters, ratio to the plan text 3.1%; the `progress` answer on 500 tasks is 27 lines, 1956 characters. Independently: a project of nine invented tasks with three groups, one rejected and one deferred, closed 10 and 27 days ago — all numbers matched a manual calculation (2/7 by count, 3/14 by weight, three without `effort`, group order by remaining weight, windows 7–13 and 21–27 days, averages 0.5 and 0.75 per week). Byte-for-byte match of the earlier answers on 30 calls is by the implementer's report and the tests. Parent tasks enter the common denominator but not their own group (as specified). In the data of `tools/measure.py` all closed tasks have no date, so the speed there is zero. Not checked: Windows and macOS outside CI, a real client.
 - P-12, 2026-12-06: CI 47638354073 is green in six jobs; 360 tests on Python 3.14, 3.13, 3.12, 3.10; `uv build`: `LICENSE` in the sdist and in the wheel, `License-Expression: MIT`. The README is in English, the only Cyrillic is the line with the table column names accepted by import (`tests/test_docs.py`); independently: all commands and keys from the README examples exist in `--help` (exceptions: `--scope` of `claude mcp add`, `git pull`); the rules block in the README and INSTALL.md match (a test); the history check by the implementer and by me (counters without values): the mail address and the home directory of this machine, the host name, tokens and keys — 0 matches in all commits of all branches and in the tree; the only match is the author name (a nickname), see the remark. Not checked: Windows and macOS outside CI, a real client, the quality of the English beyond meaning.
+- P-22, 2026-12-06: CI 47641130399 green in all six jobs; 361 tests on Python 3.14, 3.13, 3.12, 3.10. Independently against master: the number of table rows and the pipes per row are the same in all four translated files (60/41/12/14 rows), the sets of `P-/U-/E-/R-` ids, hashes and six-digit numbers are the same, headings and line counts are the same; the only difference is `P-15` and the number 15 in `vision.md`, where the done marks were replaced. Read by the architect: the replaced marks in `vision.md`, decisions 13 and 39, the "CODE: …" remark. `architecture.md` and `format.md` already had no Cyrillic. Not checked: the quality of the English beyond meaning.
 
 ## Parallelism
 
 - P-01 → P-02 → P-03 → P-14 went one after another: shared files.
-- In parallel after P-14: P-04 with P-05; P-07 with P-04, P-05, P-06. After that everything is sequential: P-12 (README, license, history check), P-22 (translating `docs/`, after P-12 and when the content no longer changes), P-13.
+- In parallel after P-14: P-04 with P-05; P-07 with P-04, P-05, P-06. After that everything is sequential up to P-22. Next: P-13 (release preparation), then the fresh-agent installation check, then the tag.
 
 ## Out of scope for v0.1.0
 
