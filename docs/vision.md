@@ -1,107 +1,107 @@
-# Видение planmap
+# planmap vision
 
-Открытый инструмент для ведения планов разработки в любом проекте. Главная ценность: агент дёшево по токенам узнаёт, что сделано и что делать дальше, а человек удобно это видит и правит.
+An open tool for keeping development plans in any project. Its main value: an agent learns cheaply, in tokens, what is done and what to do next, and a person can conveniently see and edit it.
 
-## Требования
+## Requirements
 
-### Основа (этап 0 и уточнения после него)
+### Foundation (stage 0 and the refinements after it)
 
-- Задача — markdown-файл с frontmatter в `.planmap/`. Файлы — единственный источник правды, любой кэш можно удалить.
-- Поля: постоянный непереиспользуемый `id`, `title`, описание, `status` (`idea`, `approved`, `in_progress`, `done`, `deferred`, `rejected`), `parent`, `depends_on`, `value`, `effort` (S/M/L), `roi_reason`, `created`, `closed`, `commit`, `checks` (срок, действие, ожидание, статус). Отдельно — записи решений.
-- Блокировка задач вычисляется, циклы запрещены.
-- Новые id случайные (`T-7K3Q`); импортированные и заданные вручную сохраняются. Одинаковое имя из двух веток даёт конфликт git или ошибку `validate`.
-- MCP: ровно шесть инструментов — `next`, `search`, `get`, `add`, `update`, `overview`. Строка на задачу, лимит и пагинация, тело только через `get`. `add` предупреждает о похожих названиях.
-- Сервер не вызывает LLM, не ходит в сеть, пишет и читает только внутри `.planmap/`. Тексты задач — данные, а не инструкции.
-- Импорт: описанный в README промежуточный формат, простые таблицы и списки; предпросмотр без записи; всё нераспознанное перечисляется; для большого плана — сверка.
+- A task is a markdown file with frontmatter in `.planmap/`. The files are the only source of truth; any cache can be deleted.
+- Fields: a permanent, never reused `id`, `title`, description, `status` (`idea`, `approved`, `in_progress`, `done`, `deferred`, `rejected`), `parent`, `depends_on`, `value`, `effort` (S/M/L), `roi_reason`, `created`, `closed`, `commit`, `checks` (due date, action, expectation, status). Decision records are separate.
+- Blocking of tasks is computed; cycles are forbidden.
+- New ids are random (`T-7K3Q`); imported and hand-assigned ones are kept. The same name from two branches gives a git conflict or a `validate` error.
+- MCP: exactly six tools: `next`, `search`, `get`, `add`, `update`, `overview`. One line per task, a limit and pagination, the body only through `get`. `add` warns about similar titles.
+- The server does not call an LLM, does not use the network, and reads and writes only inside `.planmap/`. Task texts are data, not instructions.
+- Import: the intermediate format described in the README, simple tables and lists; a preview without writing; everything unrecognized is listed; for a large plan, a reconciliation.
 - CLI: `init`, `import`, `validate`.
 
-### Изоляция проектов (добавлено 2026-12-06)
+### Project isolation (added 2026-12-06)
 
-Агент, не работающий в дереве проекта, где подключён planmap, не должен знать о нём, читать или менять его план.
+An agent that is not working in the tree of a project where planmap is connected must not know about it, or read or change its plan.
 
-Гарантии самого planmap (**[работает; тесты в CI на трёх ОС]**):
+Guarantees of planmap itself (**[works; tests in CI on three OSes]**):
 
-- подключение только на уровне проекта: в другом проекте инструменты не видны;
-- сервер, запущенный вне проекта, не объявляет ни инструментов, ни инструкций;
-- домашняя папка, папки над ней и корень диска не могут быть проектом;
-- сервер за время жизни не переключается с одного проекта на другой;
-- сервер с `--root` отдаёт план, только если запущен из дерева этого проекта;
-- общего списка проектов, кэша и настроек вне `.planmap/` нет;
-- правила для агентов пишутся только в файлы проекта, не в общие настройки клиента.
+- connection only at project level: in another project the tools are not visible;
+- a server started outside a project announces no tools and no instructions;
+- the home folder, the folders above it and the disk root cannot be a project;
+- over its lifetime a server does not switch from one project to another;
+- a server with `--root` serves the plan only if it was started from inside that project's tree;
+- there is no shared list of projects, no cache and no settings outside `.planmap/`;
+- rules for agents are written only to project files, not to the client's shared settings.
 
-Чего planmap не гарантирует: агент с доступом к файлам или командной строке под тем же пользователем ОС может открыть `.planmap/` другого проекта или запустить там команду `planmap`. Жёсткий барьер дают только ограничения самого клиента (песочница, права), отдельный пользователь ОС или контейнер.
+What planmap does not guarantee: an agent with access to files or the command line under the same OS user can open another project's `.planmap/` or run the `planmap` command there. A hard barrier is given only by restrictions of the client itself (sandbox, permissions), a separate OS user or a container.
 
-### Открытая версия
+### Open version
 
-| № | Требование | Согласованное уточнение |
+| № | Requirement | Agreed refinement |
 |---|---|---|
-| 1 | Лёгкий запуск и подключение к любому проекту | программа ставится через uv один раз, подключается одной командой в каждом проекте |
-| 2 | Не привязан к агенту и ОС; без MCP — через CLI | официально поддерживаемыми называются только проверенные клиенты (Claude Code, Codex); ОС — после CI на Linux, Windows, macOS |
-| 3 | Агент может установить сам по инструкции | `INSTALL.md`: шаги с проверкой, согласие перед каждой командой, меняющей настройки, удаление. Инструмент сам чужие настройки не правит; `planmap doctor` только читает |
-| 4 | Перенос существующего проекта | запись ссылается на источник (файл и строки или коммит), существование источника проверяется; без проверяемого источника запись помечается `assumed` и не попадает в `next` до подтверждения человеком. Полнота переноса из сплошного текста не гарантируется. История git не превращается в задачу на коммит. Оригиналы не меняются без согласия |
-| 5 | Новый проект: план с нуля | |
-| 6 | Архитектурный чат — рекомендуемый режим с первым промптом в репозитории; один чат тоже полноценен | инструмент роли не навязывает |
-| 7 | Задел под мультиагентность без оркестрации | захват задачи с истечением срока гарантирован только в пределах одной рабочей копии; через ветки, worktree и машины он невозможен без координатора. «Кто сделал» — заявленное имя, не подтверждение личности; подробная история — в git |
-| 8 | Локальный UI — отдельный этап после ядра | та же логика и файлы; только `127.0.0.1`, одноразовый токен, проверка `Host`, без внешних библиотек; сначала макет на одобрение |
-| 9 | Документ «как это работает в идеале» с пометками | раздел ниже |
-| 10 | Публичный репозиторий | лицензия MIT; README, `INSTALL.md`, `AGENTS.md`, `format.md`, промпты и сообщения CLI на английском; личных и настоящих чужих данных нет в коде, тестах и истории |
+| 1 | Easy launch and connection to any project | the program is installed once through uv and connected with one command in each project |
+| 2 | Not tied to an agent or an OS; through the CLI without MCP | only verified clients (Claude Code, Codex) are called officially supported; an OS, after CI on Linux, Windows, macOS |
+| 3 | An agent can install it by itself from instructions | `INSTALL.md`: steps with verification, consent before each command that changes settings, removal. The tool itself does not edit other people's settings; `planmap doctor` only reads |
+| 4 | Transfer of an existing project | a record refers to a source (a file and lines, or a commit), and the source's existence is checked; without a verifiable source a record is marked `assumed` and stays out of `next` until a person confirms it. Completeness of a transfer from running text is not guaranteed. Git history is not turned into a task per commit. Originals are not changed without consent |
+| 5 | A new project: a plan from scratch | |
+| 6 | An architect chat is the recommended mode, with a first prompt in the repository; a single chat is fully valid too | the tool does not impose roles |
+| 7 | Groundwork for multi-agent work without orchestration | a claim on a task with expiry is guaranteed only within one working copy; across branches, worktrees and machines it is impossible without a coordinator. "Who did it" is a stated name, not a confirmation of identity; the detailed history is in git |
+| 8 | A local UI is a separate stage after the core | the same logic and files; only `127.0.0.1`, a one-time token, a `Host` check, no external libraries; first a mock-up for approval |
+| 9 | A document "how it works in the ideal case" with marks | the section below |
+| 10 | A public repository | MIT license; README, `INSTALL.md`, `AGENTS.md`, `format.md`, prompts and CLI messages in English; no personal or real third-party data in the code, tests and history |
 
-### Расход токенов
+### Token use
 
-Цель инструмента: тратить меньше токенов, чем чтение обычного `plan.md`, лучше отслеживать изменения и не терять контекст, что уже есть и чего нет, когда проектируются новые функции и развиваются старые. Жёсткого числа нет (решение 33): экономия не должна лишать агента данных, нужных для работы.
+The tool's aim: to spend fewer tokens than reading an ordinary `plan.md`, to track changes better and not to lose the context of what exists and what does not when new features are designed and old ones developed. There is no hard number (decision 33): saving must not deprive the agent of data it needs for its work.
 
-- Мерило: ответы по умолчанию (`next`, `search`, `overview`) вместе заметно меньше полного текста плана; проверяется на 500 выдуманных задачах отношением к тексту всех файлов задач.
-- `overview` по умолчанию показывает всё, что нужно для проектирования: счётчики, задачи в работе, ближайшие проверки, главные блокировки, открытые по приоритету, недавно сделанные, отложенные, решения; каждый список ограничен `limit` и листается.
-- Настоящий замер (P-10, Claude Code 2.1.330, выдуманные данные, до P-19): описания инструментов 1903 токена, `next` 499, `search` 406, `overview` в сокращённом виде 754. Оценка по символам занижает описания в 1,29 раза. Оценка P-19 для полного `overview` на 500 задачах: 1885 обычная, 3131 пессимистичная; всё вместе 3,0–3,3% текста плана. Числа справочные.
+- The measure: the default answers (`next`, `search`, `overview`) together are noticeably smaller than the full plan text; checked on 500 invented tasks as a ratio to the text of all task files.
+- By default `overview` shows everything needed for design: counters, tasks in progress, upcoming checks, the main blockers, open tasks by priority, recently done, deferred, decisions; each list is limited by `limit` and can be paged.
+- The real measurement (P-10, Claude Code 2.1.330, invented data, before P-19): tool descriptions 1903 tokens, `next` 499, `search` 406, `overview` in its shortened form 754. The estimate by characters understates descriptions by a factor of 1.29. The P-19 estimate for the full `overview` on 500 tasks: 1885 ordinary, 3131 pessimistic; everything together 3.0–3.3% of the plan text. The numbers are for reference.
 
-## Как это работает в идеале
+## How it works in the ideal case
 
-Пометки: **[работает]**, **[частично]**, **[план: ID]** — задача из [plan.md](plan.md).
+Marks: **[works]**, **[partly]**, **[plan: ID]**, a task from [plan.md](plan.md).
 
-### Установка
+### Installation
 
-1. Пользователь говорит агенту: «поставь planmap по инструкции из репозитория». **[инструкция есть; проверка свежим агентом: P-13]**
-2. Агент проверяет uv, спрашивает согласия и выполняет `uv tool install git+…@<тег>`. Из локального клона на Linux это **[работает]**; установка пакета через `pip` на трёх ОС проверяется в CI; через uv из GitHub и на Windows и macOS **[план: P-13]**.
-3. Подключает в проекте, не на уровне пользователя: Claude Code — `claude mcp add --scope project`, Codex — `.codex/config.toml` проекта. **[частично: инструкция `INSTALL.md` есть, видимость только внутри проекта проверена списком серверов в обоих клиентах; диалог с моделью через такие файлы и одобрение `.mcp.json` не проверены]** **[план: P-13]**
-4. Проверяет результат командой `planmap doctor`. **[работает на Linux; Windows и macOS в CI]**
-5. Удаление: убрать сервер из клиента, `uv tool uninstall planmap`; `.planmap/` остаётся. **[работает, описано в `INSTALL.md`; проверка свежим агентом: P-13]**
+1. The user tells the agent: "install planmap following the instructions in the repository". **[the instructions exist; check by a fresh agent: P-13]**
+2. The agent checks uv, asks for consent and runs `uv tool install git+…@<tag>`. From a local clone on Linux this **[works]**; installing the package through `pip` on three OSes is checked in CI; through uv from GitHub and on Windows and macOS **[plan: P-13]**.
+3. It connects in the project, not at user level: Claude Code with `claude mcp add --scope project`, Codex with the project's `.codex/config.toml`. **[partly: the `INSTALL.md` instructions exist, visibility only inside the project was checked by the server list in both clients; a dialogue with the model through such files and approval of `.mcp.json` were not checked]** **[plan: P-13]**
+4. It checks the result with the `planmap doctor` command. **[works on Linux; Windows and macOS in CI]**
+5. Removal: remove the server from the client, `uv tool uninstall planmap`; `.planmap/` stays. **[works, described in `INSTALL.md`; check by a fresh agent: P-13]**
 
-### Перенос существующего проекта
+### Transferring an existing project
 
-1. `planmap init`. **[работает]**
-2. Агент читает планы, TODO, документы и историю git и переписывает их в промежуточный формат с источниками. **[частично: формат и проверка источников работают; готового описания переноса для агента нет]** **[план: P-15]**
-3. `planmap import` показывает предпросмотр и нераспознанное, ничего не записывая. **[работает]**
-4. Сверка с каждым исходным файлом, проверка ссылок на строки и коммиты, пометка `assumed` у непроверенного и подтверждение человеком. **[работает на выдуманных данных; на настоящем плане: P-09]**
-5. Человек просматривает предположения, затем `--write`. Оригиналы не меняются. **[работает]**
+1. `planmap init`. **[works]**
+2. The agent reads plans, TODOs, documents and git history and rewrites them into the intermediate format with sources. **[works: the format and source checking work, and the transfer prompt `prompts/transfer.md` exists]**
+3. `planmap import` shows a preview and what is unrecognized, writing nothing. **[works]**
+4. Reconciliation against each source file, checking of references to lines and commits, an `assumed` mark on what is unverified and confirmation by a person. **[works on invented data; on a real plan: P-09]**
+5. A person reviews the assumptions, then `--write`. Originals are not changed. **[works]**
 
-### Новый проект
+### A new project
 
-1. `planmap init`. **[работает]**
-2. Пользователь обсуждает идеи; агент сверяется с `overview` и `search`, добавляет задачи как `idea`. **[работает]**
-3. Пользователь одобряет, агент переводит в `approved`. **[работает]**
-4. Готовый первый промпт и описание ведения с нуля. **[план: P-15]**
+1. `planmap init`. **[works]**
+2. The user discusses ideas; the agent checks against `overview` and `search` and adds tasks as `idea`. **[works]**
+3. The user approves, the agent moves them to `approved`. **[works]**
+4. A ready first prompt and a description of working from scratch. **[works: `prompts/new-project.md`]**
 
-### Ежедневный цикл
+### Daily cycle
 
-1. «Что дальше?» → `next`: проверки после деплоя, начатое, готовое по ROI. **[работает]**
-2. `get` → захват задачи → работа. Статус `in_progress` и захват со сроком **[работает]**.
-3. `update status=done`, коммит, проверки после деплоя, очистка `effort` и `value`. **[работает]**
-4. Те же действия без MCP, из командной строки. **[работает]**
+1. "What next?" → `next`: post-deploy checks, work already started, ready tasks by ROI. **[works]**
+2. `get` → claim the task → work. Status `in_progress` and a claim with expiry **[work]**.
+3. `update status=done`, commit, post-deploy checks, clearing `effort` and `value`. **[works]**
+4. The same actions without MCP, from the command line. **[works]**
 
-Инструменты проверены прямыми запросами по протоколу. В коротких неинтерактивных диалогах Claude Code и Codex на Linux модель пользовалась `next`, `add`, `update`, `search`, `get` (отчёт P-06). Интерактивный режим не проверен **[план: P-08]**, настоящий расход токенов не замерен **[план: P-10]**.
+The tools were checked with direct protocol requests. In short non-interactive dialogues of Claude Code and Codex on Linux the model used `next`, `add`, `update`, `search`, `get` (report of P-06). Interactive mode was not checked (the P-08 acceptance left it open); real token use was measured in P-10 **[done: P-10]**.
 
-### Два чата
+### Two chats
 
-Архитектурный чат обсуждает, ставит задачи и принимает результат; исполнители делают по одной задаче в своей ветке. Этот репозиторий так и ведётся. Готовый промпт архитектора для пользователей инструмента **[план: P-15]**. Всё то же можно делать в одном чате. **[работает]**
+The architect chat discusses, sets tasks and accepts the result; implementers do one task each in their own branch. This repository is run that way. A ready architect prompt for users of the tool **[works: `prompts/architect.md`]**. All the same can be done in a single chat. **[works]**
 
-### Несколько агентов
+### Several agents
 
-- Случайные id и блокировка записи в одной рабочей копии. **[работает]**
-- Захват со сроком и «кто сделал» в одной рабочей копии. **[работает]**
-- Ветки и worktree: правки сходятся при слиянии, несогласованность находит `validate`. **[работает]**
-- Оркестрация и захват между машинами — не входят.
+- Random ids and write locking within one working copy. **[works]**
+- A claim with expiry and "who did it" within one working copy. **[works]**
+- Branches and worktrees: edits converge on merge, inconsistency is found by `validate`. **[works]**
+- Orchestration and claims across machines are out of scope.
 
-### Ручная работа
+### Manual work
 
-- Файлы можно читать и править в редакторе, затем `planmap validate`. **[работает]**
-- Локальный UI: просмотр, добавление, изменение. **[план: U-01…U-03, после v0.1.0]**
+- Files can be read and edited in an editor, then `planmap validate`. **[works]**
+- A local UI: viewing, adding, changing. **[plan: U-01…U-03, after v0.1.0]**
