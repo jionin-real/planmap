@@ -33,7 +33,11 @@ On every OS:
 The program is installed once and connected separately in each project. Step-by-step instructions with a check after every step and the removal are in [INSTALL.md](INSTALL.md): you can give it to an agent with the words "install planmap following the instructions in the repository". By hand:
 
 ```bash
-git clone <repository-url> planmap
+git clone https://github.com/jionin-real/planmap planmap
+```
+
+```bash
+git -C planmap checkout v0.1.0
 ```
 
 ```bash

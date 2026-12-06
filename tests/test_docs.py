@@ -56,6 +56,16 @@ class ReadmeLanguageTest(unittest.TestCase):
         self.assertEqual(len(lines), 1)
 
 
+class PlaceholderTest(unittest.TestCase):
+    def test_no_placeholders_in_install_and_readme_installation(self):
+        readme = read("README.md")
+        start = readme.index("\n## Installation\n")
+        section = readme[start:readme.index("\n## ", start + 1)]
+        for name, text in (("INSTALL.md", read("INSTALL.md")), ("README.md Installation", section)):
+            for placeholder in ("<repository-url>", "<tag>"):
+                self.assertNotIn(placeholder, text, f"{name}: {placeholder}")
+
+
 class DocsLanguageTest(unittest.TestCase):
     def test_no_cyrillic_in_docs_outside_code(self):
         for path in sorted((ROOT / "docs").glob("*.md")):

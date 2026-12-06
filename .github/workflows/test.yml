@@ -30,3 +30,23 @@ jobs:
         run: python tools/measure.py
       - name: Install into a clean environment and run the program
         run: python tools/smoke.py
+      - name: Install with uv and run the installed program
+        shell: bash
+        env:
+          UV_TOOL_DIR: ${{ runner.temp }}/uv-tools
+          UV_TOOL_BIN_DIR: ${{ runner.temp }}/uv-bin
+          UV_CACHE_DIR: ${{ runner.temp }}/uv-cache
+        run: |
+          python -m pip install uv
+          uv tool install .
+          if command -v cygpath >/dev/null; then export PATH="$(cygpath -u "$UV_TOOL_BIN_DIR"):$PATH"; else export PATH="$UV_TOOL_BIN_DIR:$PATH"; fi
+          planmap --version
+          outside="$(mktemp -d)"
+          cd "$outside"
+          if out="$(planmap doctor)"; then echo "doctor outside a project must exit 1"; exit 1; fi
+          echo "$out"
+          echo "$out" | grep -q "fail project"
+          project="$(mktemp -d)"
+          cd "$project"
+          planmap init
+          planmap doctor

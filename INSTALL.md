@@ -24,19 +24,21 @@ planmap needs Python 3.10 or newer. If `python3` is missing or older, uv can pro
 
 ## 2. Install the program
 
-The program is installed once per user and connected separately in each project. Get the source (the user may already have a clone; then skip the first two commands):
+The program is installed once per user and connected separately in each project. Get the source:
 
 ```bash
-git clone <repository-url> planmap
+git clone https://github.com/jionin-real/planmap planmap
 ```
 
 ```bash
-git -C planmap checkout <tag>
+git -C planmap checkout v0.1.0
 ```
 
 ```bash
 uv tool install ./planmap
 ```
+
+If the user already has a clone, skip the `git clone` and `git -C planmap checkout` commands. If the user gave you a path to a local clone instead of an address, use that path in place of `planmap` in the checkout and install commands and change nothing else in the steps.
 
 ```bash
 planmap --version
