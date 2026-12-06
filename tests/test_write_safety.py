@@ -145,11 +145,17 @@ class DirectorySyncTest(ProjectCase):
                                       self.project.base / "x.txt", "x\n"))])
 
     def test_the_real_call_syncs_the_folder_on_posix_and_nothing_on_windows(self):
-        with mock.patch.object(osfiles, "WINDOWS", False), mock.patch("os.fsync") as fsync:
-            osfiles.sync_directory(self.root)
-        self.assertEqual(fsync.call_count, 1 if not osfiles.WINDOWS else 0)
-        with mock.patch.object(osfiles, "WINDOWS", True), mock.patch("os.fsync") as fsync:
-            osfiles.sync_directory(self.root)
+        # Nothing real is opened: on Windows a folder cannot be opened this way.
+        with mock.patch.object(osfiles, "WINDOWS", False), mock.patch("os.open", return_value=77) as opened, \
+                mock.patch("os.fsync") as fsync, mock.patch("os.close") as closed:
+            osfiles.sync_directory("some-folder")
+        opened.assert_called_once()
+        fsync.assert_called_once_with(77)
+        closed.assert_called_once_with(77)
+        with mock.patch.object(osfiles, "WINDOWS", True), mock.patch("os.open") as opened, \
+                mock.patch("os.fsync") as fsync:
+            osfiles.sync_directory("some-folder")
+        opened.assert_not_called()
         fsync.assert_not_called()
 
     @unittest.skipIf(osfiles.WINDOWS, "POSIX only")
