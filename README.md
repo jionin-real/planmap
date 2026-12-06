@@ -419,7 +419,7 @@ Why it was decided so.
 
 - Heading: `## task: ID | Title`. Instead of an ID you can write `new` (an id will be created) or `@name`, a temporary label for referring to the task from the same file.
 - All fields are optional (for a decision, `date` and the description are required). `check` can be repeated: `due | action | expected result | status`.
-- `source` says where the record comes from, see below.
+- `source` says where the record comes from, see below; items are separated by commas, and a path that contains a comma is written in double quotes: `source: "docs/a,b.md:3", other.py:4`.
 
 ### Sources
 

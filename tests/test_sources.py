@@ -457,3 +457,36 @@ class RepositoryOwnershipTest(ImportCase):
         self.assertIn(f"no such commit in the repository at {work}", out)
         self.assertEqual(store.Project(work).load().task("A-1").basis, None)
         self.assertEqual(store.Project(work).load().task("A-2").basis, "assumed")
+
+
+class QuotedSourceTest(ImportCase):
+    def preview(self, source_lines):
+        text = HEADER + "\n## task: A-1 | Задача номер A-1\nstatus: approved\n" + source_lines
+        self.file("converted.md", text)
+        return self.run_cli("import", "converted.md", "--write", "--source", "docs/a,b.md", "--source", "other.py")
+
+    def setUp(self):
+        super().setUp()
+        self.file("docs/a,b.md", "1\n2\n3\n4\n")
+        self.file("other.py", "1\n2\n3\n4\n5\n")
+
+    def test_a_quoted_path_may_hold_a_comma(self):
+        code, out = self.preview('source: "docs/a,b.md:3", other.py:4\n')
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.stored("A-1"), (None, ["docs/a,b.md:3", "other.py:4"]))
+
+    def test_mixed_list_and_repeated_line_adds(self):
+        code, out = self.preview('source: other.py:1, "docs/a,b.md:2-3"\nsource: other.py:5\n')
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.stored("A-1"), (None, ["other.py:1", "docs/a,b.md:2-3", "other.py:5"]))
+
+    def test_unclosed_and_stray_quotes_are_errors_of_the_record(self):
+        for line in ('source: "docs/a,b.md:3, other.py:4\n', 'source: "other.py:4"x, other.py:1\n',
+                     'source: "other"".py:4"\n'):
+            with self.subTest(line=line):
+                code, out = self.preview(line)
+                self.assertEqual(code, 1, out)
+                self.assertRegex(out, r"line \d+: source: ")
+
+    def test_without_quotes_nothing_changes(self):
+        self.assertEqual(importer._source_items("a.md:1,  b.md:2 ,, c.md:3"), ["a.md:1", "b.md:2", "c.md:3"])
