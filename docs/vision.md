@@ -60,11 +60,11 @@ Marks: **[works]**, **[partly]**, **[plan: ID]**, a task from [plan.md](plan.md)
 
 ### Installation
 
-1. The user tells the agent: "install planmap following the instructions in the repository". **[the instructions exist; check by a fresh agent: P-23]**
-2. The agent checks uv, asks for consent and runs `uv tool install git+…@<tag>`. From a local clone on Linux this **[works]**; installing the package through `pip` on three OSes is checked in CI; through uv from GitHub and on Windows and macOS **[plan: P-23]**.
-3. It connects in the project, not at user level: Claude Code with `claude mcp add --scope project`, Codex with the project's `.codex/config.toml`. **[partly: the `INSTALL.md` instructions exist, visibility only inside the project was checked by the server list in both clients; a dialogue with the model through such files and approval of `.mcp.json` were not checked]** **[plan: P-23]**
+1. The user tells the agent: "install planmap following the instructions in the repository". **[works: a fresh agent followed the instructions, P-23]**
+2. The agent checks uv, asks for consent and runs `uv tool install git+…@<tag>`. From a local clone on Linux this **[works]**; installing the package through `pip` on three OSes is checked in CI; through uv from the public GitHub address on Linux **[works, tag `v0.1.0`]**; the same on Windows and macOS **[not checked at real clients]**.
+3. It connects in the project, not at user level: Claude Code with `claude mcp add --scope project`, Codex with the project's `.codex/config.toml`. **[partly: the `INSTALL.md` instructions exist, visibility only inside the project was checked by the server list in both clients; a fresh Claude Code agent connected and got a real answer; Codex and interactive approval of `.mcp.json` were not checked]**
 4. It checks the result with the `planmap doctor` command. **[works on Linux; Windows and macOS in CI]**
-5. Removal: remove the server from the client, `uv tool uninstall planmap`; `.planmap/` stays. **[works, described in `INSTALL.md`; check by a fresh agent: P-23]**
+5. Removal: remove the server from the client, `uv tool uninstall planmap`; `.planmap/` stays. **[works, described in `INSTALL.md`, checked by a fresh agent]**
 
 ### Transferring an existing project
 
