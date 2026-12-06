@@ -15,12 +15,17 @@ from .errors import ParseError
 KEY_LINE = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*):(?:[ \t]+(.*?))?[ \t]*$")
 _NEEDS_QUOTES_START = tuple("-?:,[]{}#&*!|>'\"%@`")
 _YAML_WORDS = {"null", "~", "true", "false", "yes", "no", "on", "off"}
-_NUMBERISH = re.compile(r"^[+-]?(\d[\d_]*(\.\d*)?([eE][+-]?\d+)?|\.\d+|0x[0-9a-fA-F]+)$")
+# What a YAML reader would turn into a number or a date: written plain, it would change type.
+_NUMBERISH = re.compile(
+    r"^[+-]?(\d[\d_]*(\.[\d_]*)?([eE][+-]?\d+)?|\.\d[\d_]*([eE][+-]?\d+)?|0[xX][0-9a-fA-F_]+"
+    r"|0[oO][0-7_]+|0[bB][01_]+|\d[\d_]*(:[0-5]?\d)+(\.\d*)?|\.(inf|nan))$"
+    r"|^\d{4}-\d{1,2}-\d{1,2}([Tt ][ \t]*\d.*)?$",
+    re.IGNORECASE)
 
 
 def split_document(text: str) -> tuple[list[str], str]:
     """Return (frontmatter lines, body)."""
-    text = text.removeprefix("﻿").replace("\r\n", "\n")
+    text = text.removeprefix("\ufeff").replace("\r\n", "\n")
     lines = text.split("\n")
     if has_conflict_markers(lines):
         raise ParseError("unresolved git conflict markers")
@@ -103,7 +108,7 @@ def encode_scalar(value: str | None) -> str:
         return value
     encoded = json.dumps(value, ensure_ascii=False)
     # Characters YAML treats as line breaks but JSON leaves unescaped.
-    return re.sub("[\u007f-\u009f  ]", lambda m: f"\\u{ord(m.group()):04x}", encoded)
+    return re.sub("[\u007f-\u009f\u2028\u2029]", lambda m: f"\\u{ord(m.group()):04x}", encoded)
 
 
 def decode_list(inline: str, block: list[str]) -> list[str]:

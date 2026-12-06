@@ -48,10 +48,18 @@ def _patiently(action, seconds: float):
 
 def replace(source, target) -> None:
     _patiently(lambda: os.replace(source, target), WRITE_PATIENCE)
+    sync_directory(os.path.dirname(target))
 
 
-def rename(source, target) -> None:
-    _patiently(lambda: os.rename(source, target), WRITE_PATIENCE)
+def sync_directory(path) -> None:
+    """On POSIX, make a rename or link inside the folder durable. Windows has no such call."""
+    if WINDOWS:
+        return
+    handle = os.open(path or ".", os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    try:
+        os.fsync(handle)
+    finally:
+        os.close(handle)
 
 
 def unlink(path) -> None:

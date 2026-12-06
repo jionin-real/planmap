@@ -24,17 +24,17 @@ except ImportError:  # Windows
 class TextRulesTest(unittest.TestCase):
     def test_every_space_becomes_one_space(self):
         spaces = [chr(c) for c in range(0x110000) if unicodedata.category(chr(c)) == "Zs"]
-        for ch in [*spaces, "\t", " ", " "]:
+        for ch in [*spaces, "\t", "\u2028", "\u2029"]:
             self.assertEqual(model.one_line(f"a{ch}{ch}b", "title"), "a b", hex(ord(ch)))
-        self.assertEqual(model.one_line("  日本語　テキスト x  "), "日本語 テキスト x")
+        self.assertEqual(model.one_line("  日本語\u3000テキスト\u2003x  "), "日本語 テキスト x")
 
     def test_format_characters_stay(self):
-        text = "a​b‌c‍d­e"
+        text = "a\u200bb\u200cc\u200dd\u00ade"
         self.assertEqual(model.one_line(text), text)
         self.assertEqual(model.clean_body(text), text)
 
     def test_line_separators_in_a_description(self):
-        self.assertEqual(model.clean_body("a b c\r\nd\re"), "a\nb\nc\nd\ne")
+        self.assertEqual(model.clean_body("a\u2028b\u2029c\r\nd\re"), "a\nb\nc\nd\ne")
 
     def test_refused_characters_are_named(self):
         refused = ["\x00", "\x01", "\x1b", "\x7f", "\x85", "\x9f", *map(chr, range(0x202A, 0x202F)),
@@ -45,7 +45,7 @@ class TextRulesTest(unittest.TestCase):
                     call(f"a{ch}b")
                 self.assertIn(f"U+{ord(ch):04X}", str(caught.exception))
         with self.assertRaisesRegex(PlanmapError, "title contains.*U\\+202E"):
-            model.one_line("x‮y", "title")
+            model.one_line("x\u202ey", "title")
 
     def test_body_keeps_newline_and_tab(self):
         self.assertEqual(model.clean_body("a\tb\nc"), "a\tb\nc")
@@ -86,20 +86,20 @@ class ToolCase(ProjectCase):
 
 
 class NoSilentLossTest(ToolCase):
-    SAMPLES = ["日本語のテキスト", "中文字符，标点", "한국어 텍스트", "می‌خواهم نمی‌دانم", "👨‍👩‍👧 🏳️‍🌈 👍🏽",
-               "Ünïcödé café", "a​b", "soft­hyphen", "wide　space", "em space",
+    SAMPLES = ["日本語のテキスト", "中文字符，标点", "한국어 텍스트", "می\u200cخواهم نمی\u200cدانم", "👨\u200d👩\u200d👧 🏳️\u200d🌈 👍🏽",
+               "Ünïcödé café", "a\u200bb", "soft\u00adhyphen", "wide\u3000space", "em\u2003space",
                "ligature ﬁ ß ǆ", "Привет, мир", "עברית", "हिन्दी", "𝔘𝔫𝔦𝔠𝔬𝔡𝔢 𠀀"]
 
     def test_description_keeps_every_visible_character(self):
         for index, sample in enumerate(self.SAMPLES):
-            text = f"{sample}\n{sample} {sample}"
+            text = f"{sample}\n{sample}\u2028{sample}"
             self.call("add", title=f"Образец номер {index} для проверки", id=f"S-{index}", description=text, force=True)
             kept = self.description(f"S-{index}")
             self.assertEqual([c for c in text if not c.isspace()], [c for c in kept if not c.isspace()], sample)
 
     def test_title_keeps_every_visible_character_and_words_do_not_join(self):
         for index, sample in enumerate(self.SAMPLES):
-            self.call("add", title=f"{sample}　конец {index}", id=f"U-{index}", force=True)
+            self.call("add", title=f"{sample}\u3000конец {index}", id=f"U-{index}", force=True)
             kept = self.project.load().tasks[f"u-{index}"].title
             self.assertEqual([c for c in sample if not c.isspace()],
                              [c for c in kept[: len(sample)] if not c.isspace()], sample)
@@ -109,7 +109,7 @@ class NoSilentLossTest(ToolCase):
         answer = self.call("add", ok=False, title="plain\x1btitle")
         self.assertIn("title", answer)
         self.assertIn("U+001B", answer)
-        answer = self.call("add", ok=False, title="Хороший заголовок", description="x‮y")
+        answer = self.call("add", ok=False, title="Хороший заголовок", description="x\u202ey")
         self.assertIn("description", answer)
         self.assertIn("U+202E", answer)
         answer = self.call("add", ok=False, title="Другой заголовок", checks=[{"due": "2030-01-01", "do": "a\x00b"}])
@@ -140,7 +140,7 @@ class ReadingFilesTest(ProjectCase):
             "roi_reason": dict(roi_reason="a\nb"),
             "commit": dict(commit="a\x07b"),
             "created_by": dict(created_by="a\nb"),
-            "closed_by": dict(closed_by="a b"),
+            "closed_by": dict(closed_by="a\u2028b"),
             "check do": dict(checks=[Check(due="2030-01-01", do="a\nb")]),
             "check expect": dict(checks=[Check(due="2030-01-01", do="ok", expect="a\x1bb")]),
         }

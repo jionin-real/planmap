@@ -34,10 +34,10 @@ def run_main(*arguments):
 
 class SafeTest(unittest.TestCase):
     def test_replaced(self):
-        self.assertEqual(display.safe("a\x1b[2Jb\x07\x7f\x9b‮⁩"), "a\\x1b[2Jb\\x07\\x7f\\x9b\\u202e\\u2069")
+        self.assertEqual(display.safe("a\x1b[2Jb\x07\x7f\x9b\u202e\u2069"), "a\\x1b[2Jb\\x07\\x7f\\x9b\\u202e\\u2069")
 
     def test_kept(self):
-        text = "Задача\n\tсо \\ слэшем и ёлкой 🎄  ⁥"
+        text = "Задача\n\tсо \\ слэшем и ёлкой \U0001f384 \u202f\u2065"
         self.assertEqual(display.safe(text), text)
 
 

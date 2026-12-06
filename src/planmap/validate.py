@@ -48,6 +48,13 @@ def validate(project: Project) -> tuple[Snapshot, list[str], list[str]]:
     for path in sorted(project.base.iterdir()):
         if path.name not in expected:
             warnings.append(f"{DIR_NAME}/{path.name}: unexpected entry, planmap ignores it")
+    claims = project.base / CLAIMS
+    if claims.is_dir() and not osfiles.is_link(claims):
+        for path in sorted(claims.iterdir(), key=lambda item: item.name):
+            if path.name.endswith(".tmp"):
+                warnings.append(
+                    f"{project.relative(path)}: temporary file of an interrupted write, "
+                    "planmap ignores it; delete it by hand")
     for sub in KINDS.values():
         directory = project.base / sub
         if directory.is_dir() and not osfiles.is_link(directory):

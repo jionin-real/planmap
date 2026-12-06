@@ -102,7 +102,7 @@ INTERMEDIATE = "intermediate v1"
 
 
 def parse(text: str, default_status: str = "idea") -> Parsed:
-    lines = text.removeprefix("﻿").replace("\r\n", "\n").split("\n")
+    lines = text.removeprefix("\ufeff").replace("\r\n", "\n").split("\n")
     first = next((line.strip() for line in lines if line.strip()), "")
     if first == MARKER:
         return _parse_intermediate(lines, default_status)
@@ -163,14 +163,28 @@ def _parse_intermediate(lines: list[str], default_status: str) -> Parsed:
     return parsed
 
 
+def _title(text: str) -> tuple[str | None, str | None]:
+    """(title, None), or (the title with forbidden characters as '?', why it is refused).
+
+    A forbidden character is the fault of one record, not of the whole file.
+    """
+    try:
+        return model.one_line(text, "title"), None
+    except PlanmapError as error:
+        return model.one_line(model._REFUSED_LINE.sub("?", text)), str(error)
+
+
 def _intermediate_heading(match, number: int, parsed: Parsed) -> Entry | None:
     kind, rest = match.group(1).lower(), match.group(2)
     ref, bar, title = rest.partition("|")
-    ref, title = ref.strip(), model.one_line(title)
+    ref = ref.strip()
+    title, refused = _title(title)
     if not bar or not ref or not title:
         parsed.unrecognized.append((number, f"{match.group(0)}   <- expected '## {kind}: ID | Title'"))
         return None
     entry = Entry(number, kind, title)
+    if refused:
+        entry.errors.append(refused)
     if ref.startswith("@"):
         entry.alias = ref
         if not model.ID_PATTERN.match(ref[1:]):
@@ -278,10 +292,12 @@ def _list_entry(text: str, number: int, default_status: str, parsed: Parsed) -> 
         given = found.group("a") or found.group("b") or found.group("c")
         parsed.marked.append((number, given))
         text = found.group("title")
-    title = model.one_line(text)
+    title, refused = _title(text)
     if not title:
         return None
     entry = Entry(number, "task", title, given_id=given, fields={"status": status}, lines=[number])
+    if refused:
+        entry.errors.append(refused)
     if extra:
         entry.body.append(extra)
     return entry
@@ -333,7 +349,10 @@ def _parse_table(lines: list[str], start: int, parsed: Parsed, default_status: s
             if name is None:
                 entry.body.append(f"{header[position]}: {cell}")
             elif name == "title":
-                entry.title = model.one_line(cell) or ""
+                title, refused = _title(cell)
+                entry.title = title or ""
+                if refused:
+                    entry.errors.append(refused)
             elif name == "id":
                 entry.given_id = cell.strip("*` ")
                 try:
@@ -588,8 +607,9 @@ def write(project: store.Project, parsed: Parsed, skip_invalid: bool,
           checker: sources.Checker | None = None) -> Plan:
     """Re-plan under the lock and create the new files. Never overwrites."""
     checker = checker or sources.Checker(project.root)
+    plan(parsed, project.load(), checker)  # asks git (once per commit) before the lock is taken
     with project.lock():
-        result = plan(parsed, project.load(), checker)
+        result = plan(parsed, project.load(), checker)  # the answers are known now
         if result.invalid and not skip_invalid:
             return result
         author = env_actor()

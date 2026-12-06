@@ -263,7 +263,7 @@ class Project:
             snapshot.claim_problems.append(Problem(f"{DIR_NAME}/{CLAIMS}", str(error)))
             return
         for path in paths:
-            if path.name.startswith("."):  # temporary files
+            if path.name.startswith(".") or path.name.endswith(".tmp"):  # temporary files, a killed process may leave one
                 continue
             try:
                 model.check_id(path.name)
@@ -334,6 +334,10 @@ class Project:
         If the claim cannot be written, the body does not run. If the body fails,
         whatever stood in place of the claim before is back; putting it back only
         renames, so it works on a full disk too. None leaves claims alone.
+
+        A process killed at any point leaves the old claim or the new one in place,
+        never none: the new claim replaces the old in one step, and the old one is kept
+        under a second name (a hard link) until the body is done.
         """
         if claim is None:
             yield
@@ -343,16 +347,17 @@ class Project:
             path = self.prepare_claim(task_id)
             temp = self._write_temp(path, model.serialize_claim(claim))
             if os.path.lexists(path):
-                aside = temp.with_suffix(".old.tmp")
-                osfiles.rename(path, aside)
-                previous = aside
-            osfiles.rename(temp, path)
+                previous = self._keep(path, temp.with_suffix(".old.tmp"))
+            osfiles.replace(temp, path)
+            temp = None
         except OSError as error:
-            with contextlib.suppress(OSError):
-                if previous:
+            if previous:  # the same file under two names stays put when "replaced" by itself
+                with contextlib.suppress(OSError):
                     osfiles.replace(previous, path)
-            with contextlib.suppress(OSError):
-                if temp:
+                with contextlib.suppress(OSError):
+                    osfiles.unlink(previous)
+            if temp:
+                with contextlib.suppress(OSError):
                     osfiles.unlink(temp)
             raise PlanmapError(
                 f"cannot write the claim of {task_id} in {DIR_NAME}/: {error.strerror}; "
@@ -370,6 +375,20 @@ class Project:
         if previous:
             with contextlib.suppress(OSError):
                 osfiles.unlink(previous)
+
+    def _keep(self, path: Path, aside: Path) -> Path | None:
+        """A second name for the file at `path`, without touching it. None if it cannot be had."""
+        try:
+            os.link(path, aside)
+            return aside
+        except OSError:  # no hard links here: a copy, or nothing for a claim that cannot be read
+            try:
+                text = _read_text(path)
+            except (PlanmapError, OSError, UnicodeDecodeError):
+                return None
+        temp = self._write_temp(path, text)
+        osfiles.replace(temp, aside)
+        return aside
 
     def remove_claim(self, task_id: str) -> bool:
         """Delete the claim file, if any. False if something is there and stays."""
@@ -409,6 +428,8 @@ class Project:
                 if os.path.lexists(path):
                     raise PlanmapError(f"{self.relative(path)} already exists") from None
                 osfiles.replace(temp, path)
+            else:
+                osfiles.sync_directory(path.parent)
         finally:
             # The record is in place by now: a temporary file left over must not fail the call.
             with contextlib.suppress(OSError):
