@@ -15,6 +15,7 @@
 | `similar.py` | similar-title detection (used by ops, query, importer) |
 | `importer.py` | parse input, plan, write, reconcile, report, the whole import run |
 | `sources.py` | where an imported record comes from: parse references, read the named files, check lines and commits |
+| `doctor.py` | `planmap doctor`: read-only checks of the installation, the project and its two connection files |
 | `validate.py` | consistency of files and graph, its report |
 | `osfiles.py` | what differs between systems: links and junctions, opening, replacing, locking |
 | `errors.py` | error types |
@@ -52,6 +53,9 @@ Russian words remain only as recognized input (importer, similar).
   `--source`), never a path only mentioned in them. It looks commits up with the
   local `git rev-parse`: no shell, no `GIT_*` from the environment, no network, and
   git only from absolute folders of `PATH`. Wrong input is found before any write.
+- `doctor` reads the project and `.mcp.json` and `.codex/config.toml` in its root,
+  without following links and up to 1 MB. It starts no program, not even one named
+  in those files, and reads no user-level client settings.
 - Descriptions leave only through `get`, framed as stored data.
 - The tool never edits the configuration of any agent.
 
