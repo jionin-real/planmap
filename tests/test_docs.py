@@ -1,0 +1,60 @@
+"""The texts a reader follows: the rules block for agents and references to README sections."""
+
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+BLOCK = re.compile(r"```markdown\n(## Development plan \(planmap\)\n.*?)```", re.S)
+
+
+def read(name: str) -> str:
+    return (ROOT / name).read_text(encoding="utf-8")
+
+
+def headings(text: str) -> set[str]:
+    inside = False
+    found = set()
+    for line in text.splitlines():
+        if line.startswith("```"):
+            inside = not inside
+        elif not inside and re.match(r"#{1,6} ", line):
+            found.add(line.lstrip("#").strip())
+    return found
+
+
+class AgentBlockTest(unittest.TestCase):
+    def test_both_blocks_are_the_same_in_readme_and_install(self):
+        readme, install = BLOCK.findall(read("README.md")), BLOCK.findall(read("INSTALL.md"))
+        self.assertEqual(len(readme), 2)
+        self.assertEqual(readme, install)
+        self.assertNotEqual(readme[0], readme[1])
+
+
+class SectionLinkTest(unittest.TestCase):
+    def test_referenced_sections_exist_in_readme(self):
+        known = headings(read("README.md"))
+        checked = 0
+        for name in ("INSTALL.md", "prompts/new-project.md", "prompts/transfer.md", "prompts/architect.md",
+                     "prompts/task-template.md"):
+            text = " ".join(read(name).split())
+            for title in re.findall(r'README[^"]{0,80}?section "([^"]+)"', text):
+                self.assertIn(title, known, f"{name}: no README heading {title!r}")
+                checked += 1
+        self.assertGreaterEqual(checked, 2)
+
+    def test_links_to_readme_anchors(self):
+        known = {re.sub(r"[^\w\- ]", "", h.lower()).replace(" ", "-") for h in headings(read("README.md"))}
+        for name in ("INSTALL.md", "prompts/new-project.md", "prompts/transfer.md", "prompts/architect.md"):
+            for anchor in re.findall(r"README\.md#([\w-]+)", read(name)):
+                self.assertIn(anchor, known, f"{name}: no README anchor {anchor!r}")
+
+
+class ReadmeLanguageTest(unittest.TestCase):
+    def test_cyrillic_only_in_the_column_names_line(self):
+        lines = [n for n, line in enumerate(read("README.md").splitlines(), 1) if re.search("[а-яА-Я]", line)]
+        self.assertEqual(len(lines), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
