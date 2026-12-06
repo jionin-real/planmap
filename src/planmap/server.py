@@ -12,7 +12,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import __version__, ops, query
+from . import __version__, model, ops, query
 from .errors import PlanmapError
 from .model import CHECK_STATUSES, EFFORTS, STATUSES
 from .store import Binding, Project
@@ -22,6 +22,10 @@ MODERN_VERSIONS = ("2026-07-28",)  # declared by every request instead
 META = "io.modelcontextprotocol/"
 META_VERSION, META_CAPABILITIES = f"{META}protocolVersion", f"{META}clientCapabilities"
 UNSUPPORTED_VERSION = -32022
+MAX_LINE = 16 * 1024 * 1024  # bytes in one message; a longer line is read and thrown away in pieces
+DRAIN_CHUNK = 64 * 1024
+ONE_LINE_ARGUMENTS = ("title", "roi_reason", "commit", "do", "expect")
+BODY_ARGUMENTS = ("description", "append")
 # The tool list and the instructions follow the files on disk, and no change is announced.
 CACHE = {"ttlMs": 0, "cacheScope": "private"}
 SERVER_INFO = {"name": "planmap", "version": __version__}
@@ -158,8 +162,24 @@ def validate_arguments(value, schema: dict, where: str = "arguments") -> None:
             validate_arguments(item, schema["properties"][name], name)
 
 
+def _check_texts(value, key: str | None = None) -> None:
+    """Refuse forbidden characters in the text arguments, naming the argument."""
+    if isinstance(value, dict):
+        for name, item in value.items():
+            _check_texts(item, name)
+    elif isinstance(value, list):
+        for item in value:
+            _check_texts(item, key)
+    elif isinstance(value, str):
+        if key in ONE_LINE_ARGUMENTS:
+            model.one_line(value, key)
+        elif key in BODY_ARGUMENTS:
+            model.clean_body(value, key)
+
+
 def call_tool(project: Project, name: str, args: dict, actor: str | None = None) -> str:
     validate_arguments(args, _SCHEMAS[name])
+    _check_texts(args)
     args = dict(args)
     if name == "next":
         return query.render_next(project.load(), ops.today(), me=actor, **args)
@@ -189,6 +209,8 @@ class Server:
                 return None
             return _error(None, -32600, "invalid request")
         method, request_id = message["method"], message.get("id")
+        if isinstance(request_id, (dict, list)):  # an id is a string or a number
+            return _error(None, -32600, "invalid request")
         params = message.get("params") or {}
         if "id" not in message:
             if method == "notifications/cancelled" and isinstance(params, dict):
@@ -213,12 +235,14 @@ class Server:
         if method == "ping":
             return _result(request_id, {})
         if method == "tools/list":
+            if not _no_cursor(params):
+                return _error(request_id, -32602, "this server issues no cursors")
             return _result(request_id, {"tools": self._tools()})
         if method == "tools/call":
-            name = params.get("name")
-            if name not in _SCHEMAS:
-                return _error(request_id, -32602, f"unknown tool: {name}")
-            return _result(request_id, self._call(name, params, self._legacy_actor))
+            checked = _tool_request(request_id, params)
+            if isinstance(checked, dict):
+                return checked
+            return _result(request_id, self._call(*checked, self._legacy_actor))
         return _error(request_id, -32601, f"unknown method: {method}")
 
     def _modern(self, method: str, request_id, params: dict) -> dict:
@@ -239,14 +263,16 @@ class Server:
                 reply["instructions"] = INSTRUCTIONS
             return _complete(request_id, {**reply, **CACHE})
         if method == "tools/list":
+            if not _no_cursor(params):
+                return _error(request_id, -32602, "this server issues no cursors")
             return _complete(request_id, {"tools": self._tools(), **CACHE})
         if method == "tools/call":
-            name = params.get("name")
-            if not isinstance(name, str) or name not in _SCHEMAS:
-                return _error(request_id, -32602, f"unknown tool: {name}")
+            checked = _tool_request(request_id, params)
+            if isinstance(checked, dict):
+                return checked
             client = meta.get(f"{META}clientInfo")
             client_name = client.get("name") if isinstance(client, dict) else None
-            return _complete(request_id, self._call(name, params, lambda: self._actor(client_name)))
+            return _complete(request_id, self._call(*checked, lambda: self._actor(client_name)))
         if method == "subscriptions/listen":
             return self._listen(request_id, params)
         return _error(request_id, -32601, f"unknown method: {method}")
@@ -275,15 +301,21 @@ class Server:
     def _tools(self) -> list:
         return TOOLS if self._in_project() else []
 
-    def _call(self, name: str, params: dict, actor) -> dict:
+    def _call(self, name: str, arguments: dict, actor) -> dict:
         try:
             # The project is looked up on every call, so 'planmap init' needs no restart.
             project = Project(self.binding.root())
             who = actor()
-            text = call_tool(project, name, params.get("arguments") or {}, who)
+            text = call_tool(project, name, arguments, who)
             failed = False
         except PlanmapError as error:
             text, failed = query.render_error(error), True
+        except OSError as error:
+            target = arguments.get("id") if isinstance(arguments.get("id"), str) else "the plan"
+            verb = "write" if name in ("add", "update") else "read"
+            reason = error.strerror or type(error).__name__
+            print(f"planmap: {name} failed: {error!r}", file=sys.stderr)
+            text, failed = query.render_error(PlanmapError(f"could not {verb} {target}: {reason}")), True
         except Exception as error:  # keep the server alive; report, do not hide
             print(f"planmap: {name} failed: {error!r}", file=sys.stderr)
             text, failed = query.render_failure(error), True
@@ -306,6 +338,22 @@ class Server:
         except PlanmapError:
             return False
         return True
+
+
+def _no_cursor(params: dict) -> bool:
+    return params.get("cursor") in (None, "")
+
+
+def _tool_request(request_id, params: dict):
+    """(name, arguments) of a tools/call, or the error response if the request is malformed."""
+    name, arguments = params.get("name"), params.get("arguments")
+    if not isinstance(name, str) or name not in _SCHEMAS:
+        return _error(request_id, -32602, f"unknown tool: {str(name)[:100]}")
+    if arguments is None:
+        arguments = {}
+    if not isinstance(arguments, dict):
+        return _error(request_id, -32602, "arguments must be an object")
+    return name, arguments
 
 
 def _is_modern(method: str, params: dict) -> bool:
@@ -338,19 +386,43 @@ def encode(message) -> str:
     return json.dumps(message, ensure_ascii=False, separators=(",", ":"))
 
 
+def _read_line(stdin) -> bytes | None:
+    """The next line, or None if it is longer than MAX_LINE (the rest is read and thrown away)."""
+    line = stdin.readline(MAX_LINE + 1)
+    if len(line) <= MAX_LINE or line.endswith(b"\n"):
+        return line
+    while True:
+        piece = stdin.readline(DRAIN_CHUNK)
+        if not piece or piece.endswith(b"\n"):
+            return None
+
+
+def _respond(server: Server, line: bytes) -> dict | None:
+    try:
+        message = json.loads(line.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        return _error(None, -32700, "parse error")
+    try:
+        return server.handle(message)
+    except Exception as error:  # a message must never end the server
+        print(f"planmap: message failed: {error!r}", file=sys.stderr)
+        return _error(message.get("id") if isinstance(message, dict) else None, -32603, "internal error")
+
+
 def serve(start: Path, stdin=None, stdout=None) -> None:
     stdin = stdin or sys.stdin.buffer
     stdout = stdout or sys.stdout.buffer
     server = Server(start, workdir=Path("."))
-    for line in stdin:
-        if not line.strip():
+    while True:
+        line = _read_line(stdin)
+        if line == b"":
+            break
+        if line is None:
+            response = _error(None, -32600, f"message longer than {MAX_LINE} bytes")
+        elif not line.strip():
             continue
-        try:
-            message = json.loads(line.decode("utf-8"))
-        except (UnicodeDecodeError, ValueError):
-            response = _error(None, -32700, "parse error")
         else:
-            response = server.handle(message)
+            response = _respond(server, line)
         if response is not None:
             _send(stdout, response)
     with contextlib.suppress(OSError):  # a client that closed both ends hears nothing
