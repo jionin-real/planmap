@@ -55,10 +55,22 @@ def _cannot_be_project(directory: Path) -> bool:
     """The home directory, every folder above it and the file system root.
 
     A plan there would be seen from every folder below. `directory` is resolved.
-    The home directory is the one the environment of this process names.
+    The home directory is the one the environment of this process names and, on POSIX,
+    the one the account database names: an empty or foreign HOME does not hide the real one.
     """
-    home = Path(os.path.expanduser("~")).resolve()  # USERPROFILE on Windows, HOME elsewhere
-    return directory == directory.parent or _at_or_below(home, directory)
+    return directory == directory.parent or any(_at_or_below(home, directory) for home in _homes())
+
+
+def _homes() -> list[Path]:
+    homes = [Path(os.path.expanduser("~")).resolve()]  # USERPROFILE on Windows, HOME elsewhere
+    if not osfiles.WINDOWS:
+        try:
+            import pwd
+
+            homes.append(Path(pwd.getpwuid(os.getuid()).pw_dir).resolve())
+        except (ImportError, KeyError, OSError, RuntimeError, ValueError):  # no record: the environment alone
+            pass
+    return homes
 
 
 def _at_or_below(path: Path, directory: Path) -> bool:

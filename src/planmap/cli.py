@@ -6,7 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from . import __version__, doctor, importer, ops, query, server, store, validate
+from . import __version__, display, doctor, importer, ops, query, server, store, validate
 from .errors import PlanmapError
 from .model import STATUSES
 
@@ -215,11 +215,24 @@ def _utf8_output() -> None:
             stream.reconfigure(encoding="utf-8", errors="replace", newline="\n")
 
 
+OPERATIONS = {"init": "creating", "import": "writing", "validate": "reading", "doctor": "reading"}
+
+
 def main(argv: list[str] | None = None) -> int:
     _utf8_output()
-    args = build_parser().parse_args(argv)
+    real = sys.stdout, sys.stderr
+    sys.stdout, sys.stderr = display.Stream(real[0]), display.Stream(real[1])  # every line passes display.safe
     try:
-        return args.run(args)
-    except PlanmapError as error:
-        print(f"planmap: {error}", file=sys.stderr)
-        return 2
+        args = build_parser().parse_args(argv)
+        try:
+            return args.run(args)
+        except PlanmapError as error:
+            print(f"planmap: {error}", file=sys.stderr)
+            return 2
+        except OSError as error:
+            where = f" {error.filename}" if error.filename else ""
+            print(f"error: {OPERATIONS.get(args.command, 'accessing')}{where}: {error.strerror or error}",
+                  file=sys.stderr)
+            return 2
+    finally:
+        sys.stdout, sys.stderr = real
