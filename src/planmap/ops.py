@@ -117,6 +117,23 @@ def _apply_simple_fields(task: Task, fields: dict) -> None:
         task.commit = model.one_line(fields["commit"])
 
 
+REPLACED_CHARS = 60
+REPLACED_FIELDS = ("title", "parent", "value", "effort", "roi_reason", "commit")
+
+
+def _replaced(old: Task, task: Task, fields: dict) -> list[str]:
+    """What an update without `rev` overwrote: one warning per field, with the old value."""
+    out = []
+    for name in REPLACED_FIELDS:
+        before = getattr(old, name)
+        if name in fields and before not in (None, "") and before != getattr(task, name):
+            out.append(f'no rev given, replaced {name} "{query.clip(str(before), REPLACED_CHARS)}"')
+    dropped = [item for item in old.depends_on if item not in task.depends_on]
+    if dropped:
+        out.append(f'no rev given, removed depends_on "{query.clip(", ".join(dropped), REPLACED_CHARS)}"')
+    return out
+
+
 def _set_status(task: Task, status: str, actor: str | None) -> None:
     model.check_choice(status, STATUSES, "status")
     task.status = status
@@ -275,6 +292,8 @@ def update_task(project: store.Project, task_id: str, *, rev: str | None = None,
             structure_changed = True
         if structure_changed:
             _reject_cycle(snapshot, task)
+        if rev is None:
+            warnings.extend(_replaced(old, task, fields))
 
         if fields.get("add_checks"):
             task.checks.extend(build_check(item) for item in fields["add_checks"])
