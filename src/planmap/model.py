@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+import unicodedata
 from dataclasses import dataclass, field
 
 from . import frontmatter as fm
@@ -19,7 +20,14 @@ BASES = ("assumed",)
 ACTOR_MAX = 40
 ACTOR_PUNCTUATION = "._-@#+"
 
-ID_PATTERN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,62}[A-Za-z0-9_])?$")
+ID_PATTERN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,62}[A-Za-z0-9_])?\Z")  # not $: it lets "\n" follow
+# Whitespace (category Zs, tab, line breaks) of a single-line field becomes one space.
+_SPACES = re.compile("[\t\n\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+")
+# Controls (C0, DEL, C1), text direction controls and lone surrogates are refused, never dropped.
+_REFUSED = "\x7f-\x9f\u202a-\u202e\u2066-\u2069\ud800-\udfff"
+_REFUSED_LINE = re.compile(f"[\x00-\x1f{_REFUSED}]")
+_REFUSED_BODY = re.compile(f"[\x00-\x08\x0b-\x1f{_REFUSED}]")
+_LINE_BREAKS = re.compile("[\u2028\u2029]")
 DEVICE_NAMES = frozenset(  # Windows opens a device instead of such a file, extension or not
     ["con", "prn", "aux", "nul", *(f"{port}{n}" for port in ("com", "lpt") for n in range(10))]
 )
@@ -36,7 +44,7 @@ DECISION_KEYS = ("id", "title", "date", "source")
 
 
 def check_id(value: str) -> str:
-    if not isinstance(value, str) or not ID_PATTERN.match(value) or ".." in value:
+    if not isinstance(value, str) or not ID_PATTERN.fullmatch(value) or ".." in value:
         raise PlanmapError(
             f"invalid id {value!r}: use latin letters, digits, '-', '_', '.', up to 64 characters"
         )
@@ -49,23 +57,44 @@ def is_device_name(name: str) -> bool:
     return name.split(".")[0].casefold() in DEVICE_NAMES
 
 
-def one_line(value: str | None) -> str | None:
-    """Collapse whitespace and drop control characters from a single-line field."""
+def _refuse(match: re.Match, field: str):
+    char = match.group()
+    name = unicodedata.name(char, "control character")
+    raise PlanmapError(f"{field} contains the forbidden character U+{ord(char):04X} ({name})")
+
+
+def one_line(value: str | None, field: str = "text") -> str | None:
+    """A single-line field: whitespace becomes one space; forbidden characters are an error."""
     if value is None:
         return None
-    value = " ".join(value.split())
-    value = "".join(ch for ch in value if ch.isprintable())
-    return value or None
+    if not isinstance(value, str):
+        raise PlanmapError(f"{field} must be text")
+    value = _SPACES.sub(" ", value)
+    found = _REFUSED_LINE.search(value)
+    if found:
+        _refuse(found, field)
+    return value.strip(" ") or None
 
 
-def clean_body(value: str | None) -> str:
+def check_line(value: str | None, field: str) -> str | None:
+    """A single-line field read from a file: it must already be what one_line would have kept."""
+    if value is not None:
+        found = _REFUSED_LINE.search(value) or _LINE_BREAKS.search(value)
+        if found:
+            _refuse(found, field)
+    return value
+
+
+def clean_body(value: str | None, field: str = "description") -> str:
     if not value:
         return ""
-    value = value.replace("\r\n", "\n").replace("\r", "\n")
-    value = "".join(ch for ch in value if ch in "\n\t" or ch.isprintable() or ch in "‍ ")
+    value = _LINE_BREAKS.sub("\n", value.replace("\r\n", "\n").replace("\r", "\n"))
+    found = _REFUSED_BODY.search(value)
+    if found:
+        _refuse(found, field)
     body = value.strip("\n").rstrip()
     if fm.has_conflict_markers(body.split("\n")):
-        raise PlanmapError("description contains git conflict markers")
+        raise PlanmapError(f"{field} contains git conflict markers")
     return body
 
 
@@ -87,7 +116,10 @@ def check_choice(value, choices, name: str):
 
 def check_value(value) -> int:
     if isinstance(value, str) and value.strip().isdigit():
-        value = int(value)
+        try:
+            value = int(value)
+        except ValueError:  # "²" is a digit for isdigit, but not a number
+            pass
     if isinstance(value, bool) or not isinstance(value, int) or not VALUE_MIN <= value <= VALUE_MAX:
         raise PlanmapError(f"value must be an integer {VALUE_MIN}-{VALUE_MAX}, got {value!r}")
     return value
@@ -242,7 +274,7 @@ def parse_task(text: str) -> Task:
     try:
         task = Task(
             id=check_id(_required(values, "id")),
-            title=_required(values, "title"),
+            title=check_line(_required(values, "title"), "title"),
             status=check_choice(_required(values, "status"), STATUSES, "status"),
             body=body,
             extra=extra,
@@ -255,16 +287,14 @@ def parse_task(text: str) -> Task:
         task.value = check_value(value) if value is not None else None
         effort = _scalar(values, "effort")
         task.effort = check_choice(effort, tuple(EFFORTS), "effort") if effort else None
-        task.roi_reason = _scalar(values, "roi_reason")
+        task.roi_reason = check_line(_scalar(values, "roi_reason"), "roi_reason")
         for key in ("created", "closed"):
             date = _scalar(values, key)
             setattr(task, key, check_date(date, key) if date else None)
-        task.commit = _scalar(values, "commit")
+        task.commit = check_line(_scalar(values, "commit"), "commit")
         for key in ("created_by", "closed_by"):
             name = _scalar(values, key)
-            if name and not name.isprintable():
-                raise ParseError(f"'{key}' must be a single line")
-            setattr(task, key, name or None)
+            setattr(task, key, check_line(name, key) or None)
         basis = _scalar(values, "basis")
         task.basis = check_choice(basis, BASES, "basis") if basis else None
         task.source = _read_source(values)
@@ -300,8 +330,8 @@ def _parse_check(pairs: list[tuple[str, str]]) -> Check:
         raise ParseError("every check needs 'due' and 'do'")
     return Check(
         due=check_date(known["due"], "check due"),
-        do=known["do"],
-        expect=known.get("expect"),
+        do=check_line(known["do"], "check do"),
+        expect=check_line(known.get("expect"), "check expect"),
         status=check_choice(known.get("status") or "pending", CHECK_STATUSES, "check status"),
         extra=extra,
     )
@@ -345,7 +375,7 @@ def parse_decision(text: str) -> Decision:
     try:
         return Decision(
             id=check_id(_required(values, "id")),
-            title=_required(values, "title"),
+            title=check_line(_required(values, "title"), "title"),
             date=check_date(_required(values, "date"), "date"),
             body=body,
             extra=extra,
