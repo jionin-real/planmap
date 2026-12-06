@@ -1,4 +1,4 @@
-"""Measure what a chat pays: tool definitions plus `next` and `search` answers.
+"""Measure what a chat pays: tool definitions plus `next` and `search` answers, and `overview` apart.
 
 Builds a throwaway project of invented tasks. No tokenizer for Claude is
 available offline, so characters are counted exactly and tokens are estimated
@@ -20,6 +20,7 @@ from planmap import server, store  # noqa: E402
 from planmap.model import ACTOR_MAX, Check, Claim, Decision, Task  # noqa: E402
 
 BUDGET = 3000
+OVERVIEW_BUDGET = 1500  # `overview` by default, counted apart from the 3000
 # Marks of the worst case: (assumed, claimed). A mark takes room from the title and its ASCII
 # letters cost less than Cyrillic ones, so which variant is worst has to be measured.
 VARIANTS = {
@@ -94,7 +95,8 @@ def ask(session, name, **arguments) -> str:
     return reply["result"]["content"][0]["text"]
 
 
-def worst_case(root: Path, assumed: bool = False, claimed: bool = False) -> list[tuple[str, str]]:
+def worst_case(root: Path, assumed: bool = False, claimed: bool = False,
+               working: int = 5) -> list[tuple[str, str]]:
     """Every shown title is longer than the cut-off and entirely Cyrillic.
 
     On request every task that can carry the mark is assumed, or claimed by
@@ -107,10 +109,10 @@ def worst_case(root: Path, assumed: bool = False, claimed: bool = False) -> list
     held = Claim("щ" * ACTOR_MAX, dt.datetime(2999, 1, 1, tzinfo=dt.timezone.utc))
     project.save(Task(id="T-ROOT", title=long, status="idea", created="2026-01-01"), create=True)
     for index in range(60):
-        status = "in_progress" if index < 5 else "approved"
-        checks = [Check(due="2026-01-02", do=long, expect=long)] if index < 5 else []
+        status = "in_progress" if index < working else "approved"
+        checks = [Check(due="2026-01-02", do=long, expect=long)] if index < working else []
         # Ids sort before the others so that search shows blocked lines.
-        waits = ["T-ROOT", "T-B000", "T-B001"] if 5 <= index < 30 else []
+        waits = ["T-ROOT", "T-B000", "T-B001"] if working <= index < 30 else []
         # Ready tasks (T-A030 on) stay unmarked: an assumed or claimed one would leave the list.
         marked = index < 30
         task = Task(id=f"T-A{index:03d}", title=long, status=status, value=5, effort="M",
@@ -123,7 +125,8 @@ def worst_case(root: Path, assumed: bool = False, claimed: bool = False) -> list
         project.save(Task(id=name, title=long, status="approved", created="2026-01-01"), create=True)
     session = server.Server(root)
     return [("next, longest titles", ask(session, "next")),
-            ("search, longest titles", ask(session, "search", query="щ"))]
+            ("search, longest titles", ask(session, "search", query="щ")),
+            ("overview, longest titles", ask(session, "overview"))]
 
 
 def worst_totals(fixed: list[tuple[str, str]]) -> dict[str, int]:
@@ -131,9 +134,22 @@ def worst_totals(fixed: list[tuple[str, str]]) -> dict[str, int]:
     totals = {}
     for name, marks in VARIANTS.items():
         with tempfile.TemporaryDirectory() as temp:
-            rows = fixed + worst_case(Path(temp), *marks)
+            rows = fixed + worst_case(Path(temp), *marks)[:2]
         totals[name] = sum(estimate(text)[1] for _, text in rows)
     return totals
+
+
+def worst_overviews() -> dict[str, int]:
+    """Pessimistic estimate of the longest `overview` (a dozen tasks in progress), per variant of marks."""
+    totals = {}
+    for name, marks in VARIANTS.items():
+        with tempfile.TemporaryDirectory() as temp:
+            totals[name] = estimate(worst_case(Path(temp), *marks, working=12)[2][1])[1]
+    return totals
+
+
+def measure_overview(root: Path) -> tuple[str, str]:
+    return ("overview (default, limit=10)", ask(server.Server(root), "overview"))
 
 
 def measure(root: Path) -> list[tuple[str, str]]:
@@ -159,6 +175,7 @@ def main() -> int:
         root = Path(args.keep or temp)
         build(root, args.tasks)
         rows = measure(root)
+        overview = measure_overview(root)
         started = dt.datetime.now()
         ask(server.Server(root), "next")
         elapsed = (dt.datetime.now() - started).total_seconds()
@@ -173,6 +190,11 @@ def main() -> int:
         print(f"{name:40} {values[0]:>9} {values[1]:>9} {values[2]:>12} {values[3]:>13}")
     print(f"{'TOTAL':40} {totals[0]:>9} {totals[1]:>9} {totals[2]:>12} {totals[3]:>13}")
     print(f"Budget {BUDGET}: {'fits' if totals[3] <= BUDGET else 'does NOT fit'} by the pessimistic estimate")
+    overview_typical = estimate(overview[1])[1]
+    print(f"{overview[0]:40} {len(overview[1]):>9} {sum(ch >= chr(128) for ch in overview[1]):>9} "
+          f"{estimate(overview[1])[0]:>12} {overview_typical:>13}   (apart from the total)")
+    overview_worst = max(worst_overviews().values())
+    print(f"Overview budget {OVERVIEW_BUDGET}: {overview_typical} on the sample, {overview_worst} in the worst case")
     variants = worst_totals(rows[:2])
     for name, total in variants.items():
         print(f"  worst case, {name}: {total}")
@@ -181,7 +203,8 @@ def main() -> int:
           f"{len(variants)} variants: {top} by the pessimistic estimate")
     if args.dump:
         Path(args.dump).write_text("\n\n".join(f"=== {n}\n{t}" for n, t in rows), encoding="utf-8")
-    return 0 if max(totals[3], top) <= BUDGET else 1
+    fits = max(totals[3], top) <= BUDGET and max(overview_typical, overview_worst) <= OVERVIEW_BUDGET
+    return 0 if fits else 1
 
 
 if __name__ == "__main__":

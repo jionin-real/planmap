@@ -236,7 +236,7 @@ class ToolFlowTest(ServerCase):
         answer = self.call("next")
         self.assertIn("checks due (40):", answer)
         self.assertIn("(+37: next section=checks offset=3)", answer)
-        self.assertIn("GO v?/?", answer)
+        self.assertIn("GO Задача GO", answer)
         self.assertIn("(4-13 of 40", self.call("next", section="checks", offset=3))
 
     def test_update_clears_effort_and_value(self):
@@ -286,7 +286,8 @@ class ToolFlowTest(ServerCase):
         created = self.call("add", kind="decision", title="Храним в файлах", description="Чтобы был git")
         record = created.removeprefix("created ")
         self.assertIn("Чтобы был git", self.call("get", id=record))
-        self.assertIn("## decisions", self.call("overview"))
+        self.assertIn("decisions 1", self.call("overview"))
+        self.assertIn(record, self.call("overview", section="decisions"))
         self.assertIn("only title", self.call("add", ok=False, kind="decision", title="y", value=3))
         self.assertIn("not edited", self.call("update", ok=False, id=record, title="z"))
 
@@ -296,9 +297,34 @@ class ToolFlowTest(ServerCase):
         self.put("LATER", status="deferred")
         answer = self.call("overview")
         self.assertIn("16 tasks", answer)
-        self.assertIn("(+5: overview section=done offset=10)", answer)
-        self.assertLess(answer.index("D14 "), answer.index("D13 "))
+        self.assertIn("more, by overview section=<name>: done 15, deferred 1", answer)
+        self.assertNotIn("D14", answer)  # the lists of the other sections are one call away
+        paged = self.call("overview", section="done")
+        self.assertIn("(1-10 of 15, next offset=10)", paged)
+        self.assertLess(paged.index("D14 "), paged.index("D13 "))
         self.assertIn("D00", self.call("overview", section="done", offset=10))
+
+    def test_overview_keeps_progress_checks_and_blockers(self):
+        self.put("WIP", status="in_progress")
+        self.put("HOLD", status="approved")
+        for name in ("A", "B", "C"):
+            self.put(name, status="approved", depends_on=["HOLD"])
+        self.put("DONE", status="done", checks=[Check(due="2999-01-01", do="позже"), Check(due="2020-01-01", do="давно")])
+        answer = self.call("overview")
+        self.assertIn("## in progress (1)\nWIP ", answer)
+        self.assertIn("## nearest checks (2)\nDONE #2 2020-01-01 overdue: давно\nDONE #1 2999-01-01 soon: позже", answer)
+        self.assertIn("## blocking most (1)\nHOLD approved blocks3 ", answer)
+        self.assertIn("blocked 3", answer)
+
+    def test_next_prints_no_question_mark_for_a_missing_value(self):
+        self.put("NOVAL", status="approved")
+        self.put("EFF", status="approved", effort="M")
+        self.put("RATED", status="approved", value=3, effort="S")
+        self.put("HALF", status="approved", value=2)
+        answer = self.call("next")
+        self.assertNotIn("v?", answer)
+        for line in ("NOVAL Задача NOVAL", "EFF /M Задача EFF", "RATED v3/S ", "HALF v2/? "):
+            self.assertIn(line, answer)
 
     def test_broken_file_is_announced(self):
         (self.root / ".planmap/tasks/BAD.md").write_text("oops", encoding="utf-8")
