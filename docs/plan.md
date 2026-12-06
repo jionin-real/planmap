@@ -51,13 +51,14 @@ Commit hashes in this file are after the authorship rewrite.
 | P-21 | progress: `overview section=progress` (by group, weighted by effort, over 4 weeks, stuck tasks, checks) | 4/M = 2 | P-20 | accepted | `6fe825f`, merge `0a63284` |
 | P-12 | English README, `LICENSE` (MIT), history cleanup | 4/S = 4 | P-08, P-15, P-16, P-17, P-18, P-10, P-19, P-20, P-21 | accepted | `182c596`, merge `41035a6` |
 | P-22 | translating `docs/` into English (plan, decisions, vision, research, architecture), links between documents | 3/M = 1.5 | P-12 | accepted | `6619420`, merge `c1d374b` |
-| P-13 | v0.1.0: CI on three OSes, a clean install by a fresh agent following `INSTALL.md` | 5/S = 5 | everything above, P-22 | waiting | |
+| P-13 | release preparation: repository address and tag in the instructions, `uv tool install` in CI on three OSes, a local check of the address form | 5/S = 5 | everything above, P-22 | accepted | `527b306`, `1a5380b`, `298755b`, merge `e4b35b5` |
+| P-23 | v0.1.0 gate: a fresh agent installs by `INSTALL.md` from a local clone with a local tag (at most 8 model runs), then the user publishes, the architect pushes the tag, the install by the real address is checked | 5/S = 5 | P-13 | waiting | |
 
 ## After v0.1.0
 
 | ID | Task | ROI | Depends on | Status | Commit |
 |---|---|---|---|---|---|
-| U-01 | a mock-up of the local UI for approval | 3/S = 3 | P-13 | waiting | |
+| U-01 | a mock-up of the local UI for approval | 3/S = 3 | P-23 | waiting | |
 | U-02 | a local server and viewing | 3/M = 1.5 | U-01 | waiting | |
 | U-03 | adding and editing | 4/M = 2 | U-02 | waiting | |
 
@@ -67,7 +68,7 @@ Commit hashes in this file are after the authorship rewrite.
 |---|---|---|
 | hints in CLI answers are written for MCP (`force=true`, `next section=…`); the mapping to keys is only in the README | P-04 report | after v0.1.0 |
 | on Windows, reparse points inside `.planmap/` are rejected: a plan in a cloud-synced folder may not be readable | P-05 report | P-08 |
-| installation through uv on Windows and macOS and the PowerShell commands from the README have not been checked | P-05 report | P-13 |
+| installation through uv on Windows and macOS is now checked in CI from the checkout (P-13); the PowerShell and `cmd` commands from the README have not been checked | P-05 report | after v0.1.0 |
 | after `init` or the appearance of a nested `.planmap`, the client may need a restart: describe it | P-14 report | P-08 (`INSTALL.md`) |
 | in a live client, interactive mode, approval of `.mcp.json` and the dialogue with a connection through `.mcp.json` or `.codex/config.toml` have not been checked | P-06 report | P-08 |
 | on transfer, references to files outside the project are not preserved: describe that sources are copied into the project | P-07 report | P-08 |
@@ -81,10 +82,10 @@ Commit hashes in this file are after the authorship rewrite.
 | `commit:` is checked against the nearest enclosing repository, including someone else's (of dotfiles); the message is misleading (R-8) | P-11 review | after v0.1.0 |
 | `validate` is quadratic on a chain of 5000 dependent tasks (15 s), `overview` at nesting 5000 takes 17 s; unnoticeable on hundreds of tasks (R-19) | P-11 review | after v0.1.0 |
 | `--id-pattern` with a catastrophic expression hangs `import` (R-20); the expression is set by the user | P-11 review | after v0.1.0 |
-| Windows and macOS, network file systems, power loss and a real client were not checked by the independent review | P-11 review | P-13 |
+| Windows and macOS, network file systems, power loss and a real client were not checked by the independent review; the README says so | P-11 review | after v0.1.0 |
 | a path with a comma cannot be written in `source` of the intermediate format; `sources.py` uses the private `store._same` | P-07 and P-11 reports | after v0.1.0 |
 | the author name in all 74 commits matches the OS user name (a nickname like `jionin`), the address is noreply; whether to publish such a name is the user's decision | P-12 acceptance | before publication (user) |
-| merging branches with ids that differ only in case has not been checked on macOS and Windows | P-05 report, P-11 review | P-13 |
+| merging branches with ids that differ only in case has not been checked on macOS and Windows | P-05 report, P-11 review | after v0.1.0 |
 
 ## Acceptances
 
@@ -120,11 +121,12 @@ Commit hashes in this file are after the authorship rewrite.
 - P-21, 2026-12-06: CI 47636316116 is green in six jobs; 356 tests on Python 3.14, 3.13, 3.12, 3.10; descriptions grew by 21 characters, ratio to the plan text 3.1%; the `progress` answer on 500 tasks is 27 lines, 1956 characters. Independently: a project of nine invented tasks with three groups, one rejected and one deferred, closed 10 and 27 days ago — all numbers matched a manual calculation (2/7 by count, 3/14 by weight, three without `effort`, group order by remaining weight, windows 7–13 and 21–27 days, averages 0.5 and 0.75 per week). Byte-for-byte match of the earlier answers on 30 calls is by the implementer's report and the tests. Parent tasks enter the common denominator but not their own group (as specified). In the data of `tools/measure.py` all closed tasks have no date, so the speed there is zero. Not checked: Windows and macOS outside CI, a real client.
 - P-12, 2026-12-06: CI 47638354073 is green in six jobs; 360 tests on Python 3.14, 3.13, 3.12, 3.10; `uv build`: `LICENSE` in the sdist and in the wheel, `License-Expression: MIT`. The README is in English, the only Cyrillic is the line with the table column names accepted by import (`tests/test_docs.py`); independently: all commands and keys from the README examples exist in `--help` (exceptions: `--scope` of `claude mcp add`, `git pull`); the rules block in the README and INSTALL.md match (a test); the history check by the implementer and by me (counters without values): the mail address and the home directory of this machine, the host name, tokens and keys — 0 matches in all commits of all branches and in the tree; the only match is the author name (a nickname), see the remark. Not checked: Windows and macOS outside CI, a real client, the quality of the English beyond meaning.
 - P-22, 2026-12-06: CI 47641130399 green in all six jobs; 361 tests on Python 3.14, 3.13, 3.12, 3.10. Independently against master: the number of table rows and the pipes per row are the same in all four translated files (60/41/12/14 rows), the sets of `P-/U-/E-/R-` ids, hashes and six-digit numbers are the same, headings and line counts are the same; the only difference is `P-15` and the number 15 in `vision.md`, where the done marks were replaced. Read by the architect: the replaced marks in `vision.md`, decisions 13 and 39, the "CODE: …" remark. `architecture.md` and `format.md` already had no Cyrillic. Not checked: the quality of the English beyond meaning.
+- P-13, 2026-12-06: CI 47642865026 green in all six jobs with no failed step (the first run failed in the new step because of a grep that did not allow for the column padding of `doctor`; fixed in `298755b`); 362 tests on Python 3.14, 3.13, 3.12, 3.10; measure exit 0. The new CI step installs with `uv tool install .` into temporary directories on three OSes and checks `doctor` outside and inside a project. Placeholders `<repository-url>` and `<tag>` are replaced in `INSTALL.md` and the README Installation section (a test checks it). The implementer also ran the clone, checkout of a local tag and `uv tool install` in two forms (path and `git+file://…@v0.1.0`) in temporary directories. Not checked: the real GitHub address, a fresh agent, real clients on Windows and macOS.
 
 ## Parallelism
 
 - P-01 → P-02 → P-03 → P-14 went one after another: shared files.
-- In parallel after P-14: P-04 with P-05; P-07 with P-04, P-05, P-06. After that everything is sequential up to P-22. Next: P-13 (release preparation), then the fresh-agent installation check, then the tag.
+- In parallel after P-14: P-04 with P-05; P-07 with P-04, P-05, P-06. After that everything is sequential up to P-22. P-13 is accepted. Next: P-23 (fresh-agent installation check, the user's publication, the tag).
 
 ## Out of scope for v0.1.0
 
