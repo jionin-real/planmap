@@ -1,45 +1,45 @@
-# Исследования
+# Research
 
-Срез на 2026-12-06. Изучено по документации и частично по исходникам; сторонние инструменты не устанавливались и не запускались.
+Snapshot as of 2026-12-06. Studied from documentation and partly from source code; third-party tools were not installed or run.
 
-## Готовые инструменты (этап 0)
+## Existing tools (stage 0)
 
-| Проект | Лицензия, звёзды | Кратко |
+| Project | License, stars | In short |
 |---|---|---|
-| [Backlog.md](https://github.com/MrLesk/Backlog.md) | MIT, ~7,6 тыс. | файл на задачу, зависимости, отказ при циклах, готовность, решения; 24 инструмента MCP; нет ROI, проверок, импорта, своих id вроде `JS-LIBS` |
-| [beads](https://github.com/gastownhall/beads) | MIT, ~29 тыс. | хранение в базе Dolt, а не в файлах; 18 инструментов MCP |
-| [taskmd](https://github.com/driangle/taskmd) | MIT, 79 | файл на задачу, 9 инструментов; статусы фиксированы; нет ROI и проверок |
-| [beans](https://github.com/hmans/beans) | Apache-2.0, ~970 | до 1.0, MCP не найден |
-| [veggiemonk/backlog](https://github.com/veggiemonk/backlog) | Apache-2.0, 8 | в архиве |
-| [Task Master](https://github.com/eyaltoledano/claude-task-master) | MIT + Commons Clause | требует LLM |
+| [Backlog.md](https://github.com/MrLesk/Backlog.md) | MIT, ~7.6k | a file per task, dependencies, refusal on cycles, readiness, decisions; 24 MCP tools; no ROI, checks, import, or custom ids like `JS-LIBS` |
+| [beads](https://github.com/gastownhall/beads) | MIT, ~29k | storage in a Dolt database, not in files; 18 MCP tools |
+| [taskmd](https://github.com/driangle/taskmd) | MIT, 79 | a file per task, 9 tools; statuses are fixed; no ROI or checks |
+| [beans](https://github.com/hmans/beans) | Apache-2.0, ~970 | pre-1.0, no MCP found |
+| [veggiemonk/backlog](https://github.com/veggiemonk/backlog) | Apache-2.0, 8 | archived |
+| [Task Master](https://github.com/eyaltoledano/claude-task-master) | MIT + Commons Clause | requires an LLM |
 
-Оценка описаний инструментов по восстановленным исходникам (не замер): Backlog.md — 5500–6500 токенов, четыре основных — 3200–3600; beads-mcp — примерно 3500–5000.
+Estimate of tool descriptions from reconstructed sources (not a measurement): Backlog.md 5500–6500 tokens, the four main tools 3200–3600; beads-mcp roughly 3500–5000.
 
-Взято из готовых: вычисляемая готовность, отказ при циклах, компактные ответы.
+Taken from existing tools: computed readiness, refusal on cycles, compact answers.
 
-## MCP и клиенты
+## MCP and clients
 
-- Ревизия [2026-07-28](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/docs/specification/2026-07-28/changelog.mdx) убрала рукопожатие `initialize`; сервер обязан реализовать `server/discover`. Клиент с поддержкой обеих эпох откатывается на `initialize`, клиент только новой эпохи со старым сервером не работает ([versioning](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning)). Roots объявлены устаревшими.
-- [Claude Code](https://code.claude.com/docs/en/mcp) передаёт stdio-серверу `CLAUDE_PROJECT_DIR`; рабочая папка сервера в прочитанных разделах не описана. [`AGENTS.md`](https://code.claude.com/docs/en/memory) читается сам по себе, только если нет `CLAUDE.md`; импорт `@AGENTS.md` поддерживается.
-- [Codex](https://learn.chatgpt.com/docs/extend/mcp?surface=cli): есть настройка `cwd`, значение по умолчанию в прочитанных страницах не найдено. Локально проверен только синтаксис `codex mcp add` и `remove` (0.160.0).
+- The [2026-07-28](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/docs/specification/2026-07-28/changelog.mdx) revision removed the `initialize` handshake; a server must implement `server/discover`. A client that supports both eras falls back to `initialize`; a client of the new era only does not work with an old server ([versioning](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning)). Roots are declared deprecated.
+- [Claude Code](https://code.claude.com/docs/en/mcp) passes `CLAUDE_PROJECT_DIR` to a stdio server; the server's working directory is not described in the sections read. [`AGENTS.md`](https://code.claude.com/docs/en/memory) is read on its own only if there is no `CLAUDE.md`; the `@AGENTS.md` import is supported.
+- [Codex](https://learn.chatgpt.com/docs/extend/mcp?surface=cli): there is a `cwd` setting; the default value was not found in the pages read. Only the syntax of `codex mcp add` and `remove` was checked locally (0.160.0).
 
-### Замер клиентов (P-06)
+### Client measurement (P-06)
 
-Linux, 2026-12-06. Измерил исполнитель временной обёрткой во временных проектах.
+Linux, 2026-12-06. Measured by the implementer with a temporary wrapper in temporary projects.
 
 | | Claude Code 2.1.330 | codex-cli 0.160.0 |
 |---|---|---|
-| протокол | 2026-07-28, начинает с `server/discover` | `initialize`, 2025-06-18 |
-| рабочая папка сервера | папка запуска, в том числе подпапка проекта | папка запуска; с `codex exec -C` — указанная |
-| `CLAUDE_PROJECT_DIR` | равна папке запуска, а не корню репозитория | не задана |
-| `HOME` / `USERPROFILE` | задана / нет | задана / нет |
+| protocol | 2026-07-28, starts with `server/discover` | `initialize`, 2025-06-18 |
+| server working directory | the launch directory, including a subfolder of the project | the launch directory; with `codex exec -C`, the one given |
+| `CLAUDE_PROJECT_DIR` | equal to the launch directory, not the repository root | not set |
+| `HOME` / `USERPROFILE` | set / not set | set / not set |
 
-Архитектор повторил только запуск Claude Code (протокол, рабочая папка, число инструментов внутри и вне проекта). Подробности и диалоги с моделью — в README.
+The architect repeated only the Claude Code run (protocol, working directory, number of tools inside and outside a project). Details and the dialogues with the model are in the README.
 
-## Имя planmap
+## The name planmap
 
-Запросы 2026-12-06, наружу отправлялось только имя.
+Queries on 2026-12-06; only the name was sent out.
 
-- PyPI: `planmap` и `plan-map` не зарегистрированы (HTTP 404). Это не гарантирует, что PyPI разрешит имя при публикации.
-- GitHub: учётная запись `planmap` занята; репозиториев с `planmap` в названии 39. Среди 12 первых по звёздам заметного инструмента того же назначения нет (самый большой — 6 звёзд; есть организация `planmap-eu` про геологические карты).
-- npm, домены и товарные знаки не проверялись.
+- PyPI: `planmap` and `plan-map` are not registered (HTTP 404). That does not guarantee that PyPI will allow the name on publication.
+- GitHub: the account `planmap` is taken; there are 39 repositories with `planmap` in the name. Among the first 12 by stars there is no notable tool of the same purpose (the largest has 6 stars; there is an organization `planmap-eu` about geological maps).
+- npm, domains and trademarks were not checked.
