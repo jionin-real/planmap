@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import shlex
 
 from . import display, journal, similar
 from .errors import PlanmapError
@@ -17,6 +18,22 @@ NOTE_CHARS = 40
 HEAD_QUOTA = 3  # due checks and work in progress on the first page of `next`
 BODY_CHARS = 8000
 HOLDER_HEAD, HOLDER_TAIL = 8, 5  # a long holder keeps its random suffix
+
+
+def hint(cli: bool, mcp: str, tool: str, **keys) -> str:
+    """The words that tell a caller what to call next: `mcp` as the tool is called, or a CLI command."""
+    if not cli:
+        return mcp
+    words = ["planmap", tool]
+    for name, value in keys.items():
+        if value is None or value is False:
+            continue
+        flag = "--" + name.replace("_", "-")
+        if name in ("id", "query"):
+            words.append(shlex.quote(str(value)))
+        else:
+            words.extend([flag] if value is True else [flag, shlex.quote(str(value))])
+    return "`" + " ".join(words) + "`"
 
 
 def clip(text: str, size: int) -> str:
@@ -52,9 +69,19 @@ def basis_mark(task: Task) -> list[str]:
     return [task.basis] if task.basis else []
 
 
+def _looks_like_mark(title: str) -> bool:
+    words = title.split(None, 1)
+    return title.startswith(("(mine)", "@")) or bool(words) and words[0].casefold() == "assumed"
+
+
 def marked_title(marks: list[str], title: str) -> str:
-    """Marks take their room from the title, so a marked line is no longer than a plain one."""
+    """Marks take their room from the title, so a marked line is no longer than a plain one.
+
+    A title that starts like a mark is shown in double quotes, so it is not taken for one.
+    """
     room = TITLE_CHARS - sum(len(mark) + 1 for mark in marks)
+    if _looks_like_mark(title):
+        return " ".join([*marks, f'"{clip(title, room - 2)}"'])
     return " ".join([*marks, clip(title, room)])
 
 
@@ -87,13 +114,18 @@ def clamp_limit(limit: int, offset: int) -> int:
     return min(limit, MAX_LIMIT)
 
 
-def page(lines: list[str], limit: int, offset: int) -> tuple[list[str], str]:
+def _offset(offset: int) -> str:
+    return f"offset={offset}"
+
+
+def page(lines: list[str], limit: int, offset: int, again=None) -> tuple[list[str], str]:
+    """`again(offset)` words the call for the next page; the default is the MCP words."""
     shown = lines[offset : offset + limit]
     end = offset + len(shown)
     if not shown:
         footer = f"(nothing at offset {offset}, total {len(lines)})" if lines else ""
     else:
-        footer = f"({offset + 1}-{end} of {len(lines)}" + (f", next offset={end})" if end < len(lines) else ")")
+        footer = f"({offset + 1}-{end} of {len(lines)}" + (f", next {(again or _offset)(end)})" if end < len(lines) else ")")
     return shown, footer
 
 
@@ -114,7 +146,7 @@ def _first_page_quotas(sections: dict[str, list[str]], limit: int) -> dict[str, 
 
 
 def render_next(snapshot: Snapshot, today: dt.date, section: str | None = None,
-                limit: int = DEFAULT_LIMIT, offset: int = 0, me: str | None = None) -> str:
+                limit: int = DEFAULT_LIMIT, offset: int = 0, me: str | None = None, cli: bool = False) -> str:
     """Due checks, work in progress and ready tasks by ROI.
 
     Without a section, checks and work in progress get a small quota, and every
@@ -144,7 +176,8 @@ def render_next(snapshot: Snapshot, today: dt.date, section: str | None = None,
 
     out = problem_note(snapshot)
     if section:
-        shown, footer = page(sections[section], limit, offset)
+        shown, footer = page(sections[section], limit, offset,
+                             lambda o: hint(cli, f"offset={o}", "next", section=section, offset=o))
         out.append(f"{headings[section]} ({len(sections[section])}):")
         return "\n".join(out + shown + ([footer] if footer else []))
 
@@ -161,7 +194,8 @@ def render_next(snapshot: Snapshot, today: dt.date, section: str | None = None,
             out.append(f"(nothing at offset {start}, total {len(lines)})")
         rest = len(lines) - start - len(shown)
         if rest > 0:
-            out.append(f"(+{rest}: next section={name} offset={start + len(shown)})")
+            at = start + len(shown)
+            out.append(f"(+{rest}: next {hint(cli, f'section={name} offset={at}', 'next', section=name, offset=at)})")
     if not ready:
         waiting = sum(t.status == "approved" for t in snapshot.tasks.values())
         ideas = sum(t.status == "idea" for t in snapshot.tasks.values())
@@ -182,7 +216,7 @@ def _search_score(record, words: list[str], query: str) -> int | None:
 
 
 def render_search(snapshot: Snapshot, query: str = "", status: str | None = None, parent: str | None = None,
-                  limit: int = DEFAULT_LIMIT, offset: int = 0, me: str | None = None) -> str:
+                  limit: int = DEFAULT_LIMIT, offset: int = 0, me: str | None = None, cli: bool = False) -> str:
     limit = clamp_limit(limit, offset)
     graph = Graph(snapshot, me)
     words = similar.normalize(query).split()
@@ -207,14 +241,15 @@ def render_search(snapshot: Snapshot, query: str = "", status: str | None = None
     lines = [
         task_line(graph, r) if isinstance(r, Task) else decision_line(r) for _, _, r in matches
     ]
-    shown, footer = page(lines, limit, offset)
+    shown, footer = page(lines, limit, offset, lambda o: hint(
+        cli, f"offset={o}", "search", query=query.strip() or None, status=status, parent=parent, offset=o))
     out = problem_note(snapshot) + shown
     out.append(footer or "no matches")
     return "\n".join(out)
 
 
 def render_get(snapshot: Snapshot, record_id: str, body_offset: int = 0, me: str | None = None,
-               history: journal.Reading | None = None) -> str:
+               history: journal.Reading | None = None, cli: bool = False) -> str:
     if body_offset < 0:
         raise PlanmapError("body_offset must be >= 0")
     key = record_id.casefold()
@@ -264,7 +299,7 @@ def render_get(snapshot: Snapshot, record_id: str, body_offset: int = 0, me: str
         children = sorted(graph.children.get(key, ()))
         if children:
             listed = [f"{snapshot.tasks[c].id}({snapshot.tasks[c].status})" for c in children[:30]]
-            more = f" +{len(children) - 30} more (search parent={record.id})" if len(children) > 30 else ""
+            more = f" +{len(children) - 30} more ({hint(cli, f'search parent={record.id}', 'search', parent=record.id)})" if len(children) > 30 else ""
             out.append(f"children: {', '.join(listed)}{more}")
         needed_by = sorted(
             t.id for t in snapshot.tasks.values() if key in (d.casefold() for d in t.depends_on)
@@ -277,7 +312,7 @@ def render_get(snapshot: Snapshot, record_id: str, body_offset: int = 0, me: str
         out.append("</description>")
         end = body_offset + len(chunk)
         if end < len(body):
-            out.append(f"(description {body_offset}-{end} of {len(body)} chars, next body_offset={end})")
+            out.append(f"(description {body_offset}-{end} of {len(body)} chars, next {hint(cli, f'body_offset={end}', 'get', id=record.id, body_offset=end)})")
     if history is not None:
         out.append(f"## history (last {HISTORY_EVENTS})")
         events = history.newest_first()[:HISTORY_EVENTS]
@@ -305,17 +340,19 @@ def event_line(event: journal.Event) -> str:
 
 
 def render_changes(reading: journal.Reading, since: journal.Since | None, limit: int = DEFAULT_LIMIT,
-                   offset: int = 0) -> str:
+                   offset: int = 0, cli: bool = False) -> str:
     """Events of the journal, newest first, and the call that asks for what comes after them."""
     limit = clamp_limit(limit, offset)
     events = [e for e in reading.newest_first() if since is None or since.admits(e.t)]
     notes = [f"warning: journal {note}" for note in reading.notes()]
     if not events:
         return "\n".join([f"no changes since {since.text if since else 'the beginning'}", *notes])
-    shown, footer = page([event_line(e) for e in events], limit, offset)
+    since_text = since.text if since else None
+    shown, footer = page([event_line(e) for e in events], limit, offset, lambda o: hint(
+        cli, f"offset={o}", "overview", section="changes", since=since_text, offset=o))
     heading = f"changes since {since.text}" if since else "changes"
     return "\n".join([f"{heading} ({len(events)}):", *shown, *([footer] if footer else []), *notes,
-                      f"next: overview section=changes since={events[0].t}"])
+                      f"next: {hint(cli, f'overview section=changes since={events[0].t}', 'overview', section='changes', since=events[0].t)}"])
 
 
 OVERVIEW_CHECKS = 3  # nearest pending checks on the first page of `overview`
@@ -327,7 +364,7 @@ OVERVIEW_HEADINGS = {"open": "open", "done": "done, latest first", "deferred": "
 
 
 def render_overview(snapshot: Snapshot, today: dt.date, section: str | None = None,
-                    limit: int = DEFAULT_LIMIT, offset: int = 0, me: str | None = None) -> str:
+                    limit: int = DEFAULT_LIMIT, offset: int = 0, me: str | None = None, cli: bool = False) -> str:
     """What is done, open, parked and decided: input for designing new tasks.
 
     Without a section: the counts, work in progress, the nearest checks and the
@@ -367,7 +404,8 @@ def render_overview(snapshot: Snapshot, today: dt.date, section: str | None = No
     }
     out = problem_note(snapshot)
     if section:
-        shown, footer = page(sections[section], limit, offset)
+        shown, footer = page(sections[section], limit, offset,
+                             lambda o: hint(cli, f"offset={o}", "overview", section=section, offset=o))
         return "\n".join(out + [f"{section}:"] + shown + [footer or "(empty)"])
     counts = [f"{status} {len(by(status))}" for status in
               ("idea", "approved", "in_progress", "done", "deferred", "rejected")]
@@ -395,14 +433,16 @@ def render_overview(snapshot: Snapshot, today: dt.date, section: str | None = No
             out.append(f"## {title} ({total})")
             out.extend(lines[:limit])
     if len(working) > limit:
-        out.append(f"(+{len(working) - limit} in progress: search status=in_progress offset={limit})")
+        out.append(f"(+{len(working) - limit} in progress: "
+                   f"{hint(cli, f'search status=in_progress offset={limit}', 'search', status='in_progress', offset=limit)})")
     for name in OVERVIEW_SECTIONS:
         lines = sections[name]
         if lines:
             out.append(f"## {OVERVIEW_HEADINGS[name]} ({len(lines)})")
             out.extend(lines[:limit])
             if len(lines) > limit:
-                out.append(f"(+{len(lines) - limit}: overview section={name} offset={limit})")
+                out.append(f"(+{len(lines) - limit}: "
+                           f"{hint(cli, f'overview section={name} offset={limit}', 'overview', section=name, offset=limit)})")
     return "\n".join(out)
 
 
@@ -430,7 +470,7 @@ def _age(day: str | None, today: dt.date) -> int | None:
 
 
 def render_progress(snapshot: Snapshot, today: dt.date, reading: journal.Reading, limit: int = DEFAULT_LIMIT,
-                    offset: int = 0, me: str | None = None) -> str:
+                    offset: int = 0, me: str | None = None, cli: bool = False) -> str:
     """Done by count and by weight (S=1, M=2, L=4), by group, the last 4 weeks, stuck work, checks.
 
     Counted: every task but the deferred and rejected ones. A group is the topmost parent
@@ -468,7 +508,8 @@ def render_progress(snapshot: Snapshot, today: dt.date, reading: journal.Reading
         rows.append((-left, name.casefold(), f"{label} {len(finished)}/{len(members)}, "
                      f"weight {sum(map(_weight, finished))}/{total}"))
     rows.sort(key=lambda row: row[:2])
-    shown, footer = page([row[2] for row in rows], limit, offset)
+    shown, footer = page([row[2] for row in rows], limit, offset,
+                         lambda o: hint(cli, f"offset={o}", "overview", section="progress", offset=o))
     out.append(f"groups ({len(rows)}):")
     out.extend(shown + ([footer] if footer else []))
 
@@ -521,12 +562,12 @@ def render_created(record: Task | Decision, warnings=()) -> str:
     return "\n".join([f"created {record.id}", *warning_lines(warnings)])
 
 
-def render_similar(snapshot: Snapshot, matches: list, me: str | None = None) -> str:
+def render_similar(snapshot: Snapshot, matches: list, me: str | None = None, cli: bool = False) -> str:
     """The refusal to create a record whose title resembles existing ones."""
     graph = Graph(snapshot, me)
     lines = [decision_line(m) if isinstance(m, Decision) else task_line(graph, m) for m in matches]
     return "\n".join(["NOT created, similar titles exist:", *lines,
-                      "Update one of them, or repeat with force=true if this is different."])
+                      f"Update one of them, or repeat with {'--force' if cli else 'force=true'} if this is different."])
 
 
 def render_updated(snapshot: Snapshot, task: Task, warnings: list[str], me: str | None = None) -> str:
@@ -536,6 +577,14 @@ def render_updated(snapshot: Snapshot, task: Task, warnings: list[str], me: str 
     if claim and not graph.foreign_claim(task):
         lines.append(f"claim: yours until {claim.until}")
     return "\n".join(lines + warning_lines(warnings))
+
+
+def since_error(cli: bool) -> str:
+    return "--since goes with --section changes" if cli else "since goes with section=changes"
+
+
+def claimed_hint(cli: bool) -> str:
+    return "--force overrides" if cli else "force=true overrides"
 
 
 def render_error(error: PlanmapError) -> str:

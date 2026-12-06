@@ -180,10 +180,10 @@ class Home(Isolated):
     def test_empty_or_foreign_home(self):
         for value in ("", str(self.folder("elsewhere"))):
             with mock.patch.dict(os.environ, {"HOME": value}):
-                self.assertTrue(store._cannot_be_project(self.real_home))
-                self.assertTrue(store._cannot_be_project(self.real_home.parent))
+                self.assertTrue(store.cannot_be_project(self.real_home))
+                self.assertTrue(store.cannot_be_project(self.real_home.parent))
 
     def test_no_account_record(self):
         with mock.patch("pwd.getpwuid", side_effect=KeyError("no such user")):
-            self.assertFalse(store._cannot_be_project(self.folder("work/alpha").resolve()))
-            self.assertTrue(store._cannot_be_project(self.home.resolve()))
+            self.assertFalse(store.cannot_be_project(self.folder("work/alpha").resolve()))
+            self.assertTrue(store.cannot_be_project(self.home.resolve()))

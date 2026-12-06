@@ -309,13 +309,18 @@ class ClaimTest(Case):
         self.assertIn("claim taken from me#1", answer)
         self.assertFalse(self.claim_path("A").exists())
 
-    def test_claimed_approved_task_is_not_ready_for_others(self):
+    def test_claimed_task_is_not_ready_for_others(self):
+        # a claim is in force only on a task in progress (P-24)
+        task = self.project.load().task("A")
+        task.status = "in_progress"
+        self.project.save(task)
         self.project.save_claim("A", Claim("me#1", START + dt.timedelta(hours=1)))
         second = self.other()
         self.assertIn("no ready tasks", self.as_(second, "next"))
+        self.assertIn("A @me#1 Задача A", self.as_(second, "next"))
         self.assertIn("A (mine) Задача A", self.call("next"))
-        self.assertIn("A approved @me#1 Задача A", self.as_(second, "search"))
-        self.assertIn("A approved (mine) Задача A", self.call("search"))
+        self.assertIn("A in_progress @me#1 Задача A", self.as_(second, "search"))
+        self.assertIn("A in_progress (mine) Задача A", self.call("search"))
         self.assertIn("claim: me#1 until 2026-06-01T13:00:00Z", self.as_(second, "get", id="A"))
         self.assertIn("claim: yours (me#1) until", self.call("get", id="A"))
 

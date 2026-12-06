@@ -13,7 +13,7 @@ from unittest import mock
 
 from tests.helpers import ProjectCase, git, symlink
 
-from planmap import importer, model, sources
+from planmap import importer, model, sources, store
 from planmap.cli import main
 from planmap.errors import PlanmapError
 
@@ -418,3 +418,70 @@ class IdTest(ImportCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RepositoryOwnershipTest(ImportCase):
+    def import_in(self, text, work):
+        """Import into the project `work`, from outside it (the current folder stays the project's)."""
+        converted_file = self.file("converted.md", text, base=self.elsewhere())
+        return self.run_cli("import", str(converted_file), "--write", "--root", str(work))
+
+    def make_work(self, home):
+        os.environ.update(HOME=str(home), USERPROFILE=str(home))
+        work = home / "work"
+        work.mkdir()
+        return work
+
+    def test_a_repository_of_the_home_directory_is_not_consulted(self):
+        home = self.elsewhere()
+        head = self.repository(home)
+        work = self.make_work(home)
+        store.init(work)
+        code, out = self.import_in(converted(("A-1", f"commit:{head}")), work)
+        self.assertEqual(code, 0, out)
+        self.assertIn("not checked, the repository around the project is not its own", out)
+        self.assertIn(home.name, out)
+        self.assertEqual(store.Project(work).load().task("A-1").basis, "assumed")
+
+    def test_a_repository_of_its_own_passes_and_names_itself_when_a_commit_is_missing(self):
+        work = self.make_work(self.elsewhere())
+        head = self.repository(work)
+        store.init(work)
+        code, out = self.import_in(converted(("A-1", f"commit:{head}"), ("A-2", "commit:ffff0000")), work)
+        self.assertIn("no such commit in the repository at ", out)
+        self.assertIn(work.name, out)
+        self.assertEqual(store.Project(work).load().task("A-1").basis, None)
+        self.assertEqual(store.Project(work).load().task("A-2").basis, "assumed")
+
+
+class QuotedSourceTest(ImportCase):
+    def preview(self, source_lines):
+        text = HEADER + "\n## task: A-1 | Задача номер A-1\nstatus: approved\n" + source_lines
+        self.file("converted.md", text)
+        return self.run_cli("import", "converted.md", "--write", "--source", "docs/a,b.md", "--source", "other.py")
+
+    def setUp(self):
+        super().setUp()
+        self.file("docs/a,b.md", "1\n2\n3\n4\n")
+        self.file("other.py", "1\n2\n3\n4\n5\n")
+
+    def test_a_quoted_path_may_hold_a_comma(self):
+        code, out = self.preview('source: "docs/a,b.md:3", other.py:4\n')
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.stored("A-1"), (None, ["docs/a,b.md:3", "other.py:4"]))
+
+    def test_mixed_list_and_repeated_line_adds(self):
+        code, out = self.preview('source: other.py:1, "docs/a,b.md:2-3"\nsource: other.py:5\n')
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.stored("A-1"), (None, ["other.py:1", "docs/a,b.md:2-3", "other.py:5"]))
+
+    def test_unclosed_and_stray_quotes_are_errors_of_the_record(self):
+        for line in ('source: "docs/a,b.md:3, other.py:4\n', 'source: "other.py:4"x, other.py:1\n',
+                     'source: "other"".py:4"\n'):
+            with self.subTest(line=line):
+                code, out = self.preview(line)
+                self.assertEqual(code, 1, out)
+                self.assertRegex(out, r"line \d+: source: ")
+
+    def test_without_quotes_nothing_changes(self):
+        self.assertEqual(importer._source_items("a.md:1,  b.md:2 ,, c.md:3"), ["a.md:1", "b.md:2", "c.md:3"])

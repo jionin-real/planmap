@@ -179,33 +179,34 @@ def _check_texts(value, key: str | None = None) -> None:
             model.clean_body(value, key)
 
 
-def call_tool(project: Project, name: str, args: dict, actor: str | None = None) -> str:
+def call_tool(project: Project, name: str, args: dict, actor: str | None = None, cli: bool = False) -> str:
+    """`cli`: hints in the answer are commands of the command line."""
     validate_arguments(args, _SCHEMAS[name])
     _check_texts(args)
     args = dict(args)
     if name == "next":
-        return query.render_next(project.load(), ops.today(), me=actor, **args)
+        return query.render_next(project.load(), ops.today(), me=actor, cli=cli, **args)
     if name == "search":
-        return query.render_search(project.load(), me=actor, **args)
+        return query.render_search(project.load(), me=actor, cli=cli, **args)
     if name == "get":
         record_id = args.pop("id")
         history = journal.read(project, record_id, last=query.HISTORY_EVENTS) if args.pop("history", False) else None
-        return query.render_get(project.load(), record_id, me=actor, history=history, **args)
+        return query.render_get(project.load(), record_id, me=actor, history=history, cli=cli, **args)
     if name == "overview":
         since = args.pop("since", None)
         if args.get("section") == "changes":
             args.pop("section")
             since = journal.parse_since(since)
-            return query.render_changes(journal.read(project, since=since), since, **args)
+            return query.render_changes(journal.read(project, since=since), since, cli=cli, **args)
         if since is not None:
-            raise PlanmapError("since goes with section=changes")
+            raise PlanmapError(query.since_error(cli))
         if args.get("section") == "progress":
             args.pop("section")
-            return query.render_progress(project.load(), ops.today(), journal.read(project), me=actor, **args)
-        return query.render_overview(project.load(), ops.today(), me=actor, **args)
+            return query.render_progress(project.load(), ops.today(), journal.read(project), me=actor, cli=cli, **args)
+        return query.render_overview(project.load(), ops.today(), me=actor, cli=cli, **args)
     if name == "add":
-        return ops.add_reply(project, actor=actor, **args)
-    return ops.update_reply(project, args.pop("id"), actor=actor, **args)
+        return ops.add_reply(project, actor=actor, cli=cli, **args)
+    return ops.update_reply(project, args.pop("id"), actor=actor, cli=cli, **args)
 
 
 class Server:

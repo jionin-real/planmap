@@ -171,7 +171,7 @@ def _title(text: str) -> tuple[str | None, str | None]:
     try:
         return model.one_line(text, "title"), None
     except PlanmapError as error:
-        return model.one_line(model._REFUSED_LINE.sub("?", text)), str(error)
+        return model.one_line(model.mark_refused(text)), str(error)
 
 
 def _intermediate_heading(match, number: int, parsed: Parsed) -> Entry | None:
@@ -199,6 +199,27 @@ def _intermediate_heading(match, number: int, parsed: Parsed) -> Entry | None:
     return entry
 
 
+def _source_items(value: str) -> list[str]:
+    """The items of a `source:` line: separated by commas; an item in double quotes is taken whole."""
+    items, rest = [], value
+    while rest.strip():
+        rest = rest.lstrip()
+        if rest.startswith('"'):
+            end = rest.find('"', 1)
+            if end < 0:
+                raise PlanmapError("source: a double quote is never closed")
+            after = rest[end + 1:].lstrip()
+            if after and not after.startswith(","):
+                raise PlanmapError("source: a quoted item must be followed by a comma or the end of the line")
+            items.append(rest[1:end].strip())
+            rest = after[1:]
+        else:
+            head, _, rest = rest.partition(",")
+            if head.strip():
+                items.append(head.strip())
+    return items
+
+
 def _intermediate_field(entry: Entry, name: str, value: str, number: int) -> None:
     if name == "check":
         parts = [part.strip() for part in value.split("|")]
@@ -208,7 +229,12 @@ def _intermediate_field(entry: Entry, name: str, value: str, number: int) -> Non
         parts += [""] * (4 - len(parts))
         entry.checks.append((number, parts))
     elif name == "source":
-        for part in filter(None, (p.strip() for p in value.split(","))):
+        try:
+            parts = _source_items(value)
+        except PlanmapError as error:
+            entry.errors.append(f"line {number}: {error}")
+            return
+        for part in parts:
             try:
                 entry.refs.append(sources.parse_ref(part, number))
             except PlanmapError as error:

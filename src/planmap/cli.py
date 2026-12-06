@@ -49,7 +49,7 @@ def cmd_tool(args) -> int:
     """next, search, get, add, update, overview: the call the MCP server makes, printed as is."""
     try:
         project = store.Project.discover(Path(args.root))
-        text = server.call_tool(project, args.command, tool_arguments(args), ops.env_actor())
+        text = server.call_tool(project, args.command, tool_arguments(args), ops.env_actor(), cli=True)
     except PlanmapError as error:
         print(query.render_error(error), file=sys.stderr)
         return 2

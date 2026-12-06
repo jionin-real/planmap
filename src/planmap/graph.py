@@ -25,7 +25,10 @@ class Graph:
         self.tasks = snapshot.tasks
         self.me = me
         now = model.utc_now()
-        self.claims = {name: claim for name, claim in snapshot.claims.items() if claim.expires > now}
+        # A claim is in force while its task is in progress: one left by a process killed
+        # between the claim and the task file does not hold the task.
+        self.claims = {name: claim for name, claim in snapshot.claims.items() if claim.expires > now
+                       and getattr(snapshot.task(name), "status", None) == "in_progress"}
         self.children: dict[str, list[str]] = {}
         for key, task in self.tasks.items():
             if task.parent:

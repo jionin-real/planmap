@@ -26,6 +26,13 @@ _SPACES = re.compile("[\t\n\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\
 # Controls (C0, DEL, C1), text direction controls and lone surrogates are refused, never dropped.
 _REFUSED = "\x7f-\x9f\u202a-\u202e\u2066-\u2069\ud800-\udfff"
 _REFUSED_LINE = re.compile(f"[\x00-\x1f{_REFUSED}]")
+
+
+def mark_refused(text: str) -> str:
+    """The text with every character a single line refuses replaced by '?'."""
+    return _REFUSED_LINE.sub("?", text)
+
+
 _REFUSED_BODY = re.compile(f"[\x00-\x08\x0b-\x1f{_REFUSED}]")
 _LINE_BREAKS = re.compile("[\u2028\u2029]")
 DEVICE_NAMES = frozenset(  # Windows opens a device instead of such a file, extension or not
