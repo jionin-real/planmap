@@ -163,7 +163,7 @@ def _add_tool_commands(commands) -> None:
     update.add_argument("--confirm", action="store_true", help="clear 'assumed'")
 
     overview = command("overview", "counts, in progress, open, done, deferred, rejected, decisions; --section changes: the journal")
-    overview.add_argument("--section", help="open, done, deferred, rejected, decisions, failed_checks or changes")
+    overview.add_argument("--section", help="open, done, deferred, rejected, decisions, failed_checks, changes or progress")
     overview.add_argument("--since", help="with changes: YYYY-MM-DD or a time from the journal")
     paging(overview)
 

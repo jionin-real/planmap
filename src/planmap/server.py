@@ -131,9 +131,9 @@ TOOLS = [
     },
     {
         "name": "overview",
-        "description": "Counts, in progress, open, done, deferred, rejected, decisions (each cut at limit; section/offset page one), for designing new tasks; section=changes: the journal.",
+        "description": "Counts, in progress, open, done, deferred, rejected, decisions (each cut at limit; section/offset page one), for designing new tasks; section=changes: the journal; progress.",
         "inputSchema": _object({
-            "section": _str(enum=["open", "done", "deferred", "rejected", "decisions", "failed_checks", "changes"]),
+            "section": _str(enum=["open", "done", "deferred", "rejected", "decisions", "failed_checks", "changes", "progress"]),
             "since": _str("changes: YYYY-MM-DD or a time from the journal"),
             **PAGING,
         }),
@@ -199,6 +199,9 @@ def call_tool(project: Project, name: str, args: dict, actor: str | None = None)
             return query.render_changes(journal.read(project, since=since), since, **args)
         if since is not None:
             raise PlanmapError("since goes with section=changes")
+        if args.get("section") == "progress":
+            args.pop("section")
+            return query.render_progress(project.load(), ops.today(), journal.read(project), me=actor, **args)
         return query.render_overview(project.load(), ops.today(), me=actor, **args)
     if name == "add":
         return ops.add_reply(project, actor=actor, **args)
