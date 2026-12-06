@@ -272,7 +272,7 @@ class ToolFlowTest(ServerCase):
         answer = self.call("search", query="библиотеки")
         self.assertIn("A approved", answer)
         self.assertIn("D-1A decision", answer)
-        self.assertIn("B approved v?/? blocked(A)", self.call("search", status="blocked"))
+        self.assertIn("B approved blocked(A)", self.call("search", status="blocked"))
         self.assertNotIn("D-1A", self.call("search", status="open"))
 
     def test_similar_title_warning_then_force(self):
@@ -291,18 +291,58 @@ class ToolFlowTest(ServerCase):
         self.assertIn("only title", self.call("add", ok=False, kind="decision", title="y", value=3))
         self.assertIn("not edited", self.call("update", ok=False, id=record, title="z"))
 
-    def test_overview_sections(self):
+    def test_overview_lists_every_section_cut_at_the_limit(self):
         for n in range(15):
             self.put(f"D{n:02d}", status="done", closed=f"2026-01-{n + 1:02d}")
         self.put("LATER", status="deferred")
+        self.put("NO", status="rejected")
+        self.put("WORK", status="in_progress")
+        self.put("OPEN1", status="approved")
+        self.call("add", kind="decision", title="Храним в файлах", description="Чтобы был git")
         answer = self.call("overview")
-        self.assertIn("16 tasks", answer)
-        self.assertIn("more, by overview section=<name>: done 15, deferred 1", answer)
-        self.assertNotIn("D14", answer)  # the lists of the other sections are one call away
+        self.assertIn("19 tasks", answer)
+        for heading in ("## in progress (1)", "## open (1)", "## done, latest first (15)", "## deferred (1)",
+                        "## rejected, latest first (1)", "## decisions, latest first (1)"):
+            self.assertIn(heading, answer)
+        for line in ("OPEN1 approved", "D14 2026-01-15 ", "LATER deferred", "NO Задача NO", "Храним в файлах"):
+            self.assertIn(line, answer)
+        self.assertIn("D05 ", answer)
+        self.assertNotIn("D04 ", answer)  # the eleventh and later are paged
+        self.assertIn("(+5: overview section=done offset=10)", answer)
         paged = self.call("overview", section="done")
         self.assertIn("(1-10 of 15, next offset=10)", paged)
         self.assertLess(paged.index("D14 "), paged.index("D13 "))
         self.assertIn("D00", self.call("overview", section="done", offset=10))
+        small = self.call("overview", limit=2)
+        self.assertIn("(+13: overview section=done offset=2)", small)
+
+    def test_a_task_in_progress_is_not_repeated_in_the_open_list(self):
+        for n in range(12):
+            self.put(f"W{n:02d}", status="in_progress")
+        self.put("WAIT", status="approved")
+        answer = self.call("overview")
+        self.assertEqual(answer.count("W00 "), 1)
+        self.assertIn("## in progress (12)", answer)
+        self.assertIn("## open (1)\nWAIT approved", answer)
+        self.assertIn("(+2 in progress: search status=in_progress offset=10)", answer)
+        self.assertNotIn("W10 ", answer)
+        self.assertEqual(self.call("overview", section="open").count("W00 "), 0)
+
+    def test_no_question_mark_for_a_missing_value_in_search_overview_and_in_progress(self):
+        self.put("NOVAL", status="in_progress")
+        self.put("EFF", status="in_progress", effort="M")
+        self.put("HALF", status="approved", value=2)
+        self.put("OPEN", status="approved")
+        self.put("LATER", status="deferred")
+        for answer in (self.call("next"), self.call("search"), self.call("overview"),
+                       self.call("overview", section="open"), self.call("overview", section="deferred")):
+            self.assertNotIn("v?", answer)
+        self.assertIn("EFF /M Задача EFF", self.call("next"))
+        self.assertIn("NOVAL Задача NOVAL", self.call("next"))
+        self.assertIn("EFF in_progress /M Задача EFF", self.call("search"))
+        self.assertIn("HALF approved v2/? ", self.call("search"))
+        self.assertIn("NOVAL Задача NOVAL", self.call("overview"))
+        self.assertIn("OPEN approved Задача OPEN", self.call("overview"))
 
     def test_overview_keeps_progress_checks_and_blockers(self):
         self.put("WIP", status="in_progress")

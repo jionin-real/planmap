@@ -30,7 +30,7 @@ Tests:
 
     python3 -m unittest discover -s tests -t .
 
-Token budget (exit code 1 means over 3000):
+Token measure (exit code 1 means the tools cost more than 20% of the plan text, pessimistic estimate):
 
     python3 tools/measure.py
 

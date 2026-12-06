@@ -2,9 +2,11 @@
 imports run git outside the lock, one bad title does not stop an import. All data is invented."""
 
 import contextlib
+import errno
 import io
 import os
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -157,6 +159,53 @@ class DirectorySyncTest(ProjectCase):
             osfiles.sync_directory("some-folder")
         opened.assert_not_called()
         fsync.assert_not_called()
+
+    def sync_failing_with(self, number):
+        """Run the real sync_directory with os.fsync raising the error; True if it came out as a failure."""
+        with mock.patch.object(osfiles, "WINDOWS", False), mock.patch("os.open", return_value=77), \
+                mock.patch("os.fsync", side_effect=OSError(number, os.strerror(number))), \
+                mock.patch("os.close") as closed:
+            try:
+                osfiles.sync_directory("some-folder")
+            except OSError as error:
+                closed.assert_called_once_with(77)
+                return error
+            closed.assert_called_once_with(77)
+            return None
+
+    def test_a_folder_that_cannot_be_synced_is_skipped_silently(self):
+        for number in {errno.EINVAL, errno.ENOTSUP, errno.EOPNOTSUPP}:
+            with self.subTest(error=errno.errorcode[number]):
+                self.assertIsNone(self.sync_failing_with(number))
+
+    def test_every_other_sync_error_still_fails(self):
+        for number in (errno.EIO, errno.ENOSPC, errno.EACCES, errno.EBADF):
+            with self.subTest(error=errno.errorcode[number]):
+                self.assertEqual(self.sync_failing_with(number).errno, number)
+
+    @unittest.skipIf(osfiles.WINDOWS, "POSIX only")
+    def test_a_save_succeeds_when_the_folder_cannot_be_synced_and_refuses_on_io_error(self):
+        task = Task(id="T-1", title="Первая", status="idea")
+        real = os.fsync
+
+        def failing(number):  # only a folder fails; the file's own fsync stays real
+            def fsync(handle):
+                if stat.S_ISDIR(os.fstat(handle).st_mode):
+                    raise OSError(number, os.strerror(number))
+                real(handle)
+            return fsync
+
+        with mock.patch("os.fsync", side_effect=failing(errno.EINVAL)) as fsync:
+            self.project.save(task, create=True)
+        self.assertTrue(fsync.called)
+        self.assertEqual(self.project.load().tasks["t-1"].title, "Первая")
+        (self.root / "plan.md").write_text("- Первая задача\n", encoding="utf-8")
+        with mock.patch("os.fsync", side_effect=failing(errno.EIO)):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                code = main(["add", "Название", "--root", str(self.root)])
+        self.assertEqual(code, 2)
+        self.assertIn("Input/output error", err.getvalue())
 
     @unittest.skipIf(osfiles.WINDOWS, "POSIX only")
     def test_a_failed_sync_is_a_refusal_not_a_traceback(self):

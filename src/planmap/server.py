@@ -130,7 +130,7 @@ TOOLS = [
     },
     {
         "name": "overview",
-        "description": "Done, open, deferred, rejected and decisions, for designing new tasks.",
+        "description": "Counts, in progress, open, done, deferred, rejected, decisions (each cut at limit; section/offset page one), for designing new tasks.",
         "inputSchema": _object({
             "section": _str(enum=["open", "done", "deferred", "rejected", "decisions", "failed_checks"]),
             **PAGING,
