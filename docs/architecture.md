@@ -17,6 +17,7 @@
 | `sources.py` | where an imported record comes from: parse references, read the named files, check lines and commits |
 | `doctor.py` | `planmap doctor`: read-only checks of the installation, the project and its two connection files |
 | `validate.py` | consistency of files and graph, its report |
+| `display.py` | output safety: `safe` escapes control and bidirectional characters, `Stream` wraps stdout and stderr of the CLI |
 | `osfiles.py` | what differs between systems: links and junctions, opening, replacing, locking |
 | `errors.py` | error types |
 | `server.py` | MCP over stdio: protocol, tool definitions, argument checks, dispatch |
@@ -56,7 +57,11 @@ Russian words remain only as recognized input (importer, similar).
 - `doctor` reads the project and `.mcp.json` and `.codex/config.toml` in its root,
   without following links and up to 1 MB. It starts no program, not even one named
   in those files, and reads no user-level client settings.
-- Descriptions leave only through `get`, framed as stored data.
+- Descriptions and unknown fields leave only through `get`, framed as stored data.
+- Everything the CLI prints passes through `display.Stream`: control characters (including `ESC`) and bidirectional marks are shown as `\u` escapes, never sent to the terminal.
+- One-line fields (title, reasons, actors, commit, check texts) are checked on write and on read: no line breaks, no invisible or bidirectional characters; text bodies refuse controls and turn `U+2028/9` into newlines.
+- The MCP server reads a request line of at most 16 MiB, answers over-deep or broken input with an error code and never exits on a bad request.
+- An OS failure while reading or writing is reported as `could not write/read <path>: <reason>`, exit code 2, never a traceback.
 - The tool never edits the configuration of any agent.
 
 ## Platforms and protocol (current state)
