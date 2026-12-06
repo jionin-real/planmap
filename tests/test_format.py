@@ -497,18 +497,18 @@ class ClaimWriteFailureTest(Case):
                             append="x" * (store.MAX_FILE_BYTES + 1))
         self.assertEqual(self.entries(), {"A": b"garbage"})
 
-    def test_failed_claim_rename_restores_the_previous_one(self):
+    def test_failed_claim_replacement_keeps_the_previous_one(self):
         self.put("A", status="approved")
         self.call("update", id="A", status="in_progress")
         before, task = self.entries(), self.path("A").read_bytes()
-        rename = os.rename
+        replace = os.replace
 
         def refuse_new(source, target):
-            if Path(target).name == "A":
+            if Path(target).name == "A" and ".old" not in Path(source).name:
                 raise PermissionError(errno.EPERM, "Operation not permitted")
-            rename(source, target)
+            replace(source, target)
 
-        with mock.patch.object(store.os, "rename", refuse_new):
+        with mock.patch.object(os, "replace", refuse_new):
             answer = self.call("update", ok=False, id="A", claim=600, append="x")
         self.assertIn("cannot write the claim", answer)
         self.assertEqual((self.entries(), self.path("A").read_bytes()), (before, task))

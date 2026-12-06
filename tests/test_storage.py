@@ -46,7 +46,7 @@ class FormatTest(unittest.TestCase):
 
     @unittest.skipIf(yaml is None, "PyYAML not installed")
     def test_output_is_real_yaml(self):
-        for title in NASTY_TITLES + ["line sep"]:
+        for title in NASTY_TITLES + ["line\u2028sep"]:
             task = Task(id="T-1", title=title, roi_reason=title,
                         checks=[Check(due="2026-01-02", do=title)])
             header = model.serialize_task(task).split("\n---")[0].removeprefix("---\n")
@@ -104,7 +104,7 @@ class FormatTest(unittest.TestCase):
                 model.parse_task(text)
 
     def test_crlf_and_bom(self):
-        task = model.parse_task("﻿---\r\nid: T-1\r\ntitle: x\r\nstatus: idea\r\n---\r\nbody\r\n")
+        task = model.parse_task("\ufeff---\r\nid: T-1\r\ntitle: x\r\nstatus: idea\r\n---\r\nbody\r\n")
         self.assertEqual((task.title, task.body), ("x", "body"))
 
 

@@ -99,7 +99,7 @@ def read(root: Path, name: str) -> SourceFile:
             label = PurePath(os.path.relpath(resolved, root)).as_posix()
         except ValueError:  # another drive
             label = resolved.as_posix()
-    lines = text.removeprefix("﻿").replace("\r\n", "\n").split("\n")
+    lines = text.removeprefix("\ufeff").replace("\r\n", "\n").split("\n")
     if lines[-1] == "":
         lines.pop()
     names = frozenset(item for item in (real, typed) if item)
