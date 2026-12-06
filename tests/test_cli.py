@@ -338,7 +338,9 @@ class ClaimsTest(CliCase):
         self.assertIn("PLANMAP_ACTOR", out)
         self.assertEqual(list((self.root / ".planmap").glob("claims/*")), [])
         self.assertEqual(self.ok("add", "Просто идея", "--id", "I", actor=None), "created I\n")
-        self.assertNotIn("warning", self.ok("update", "I", "--title", "Идея", actor=None))
+        warnings = [line for line in self.ok("update", "I", "--title", "Идея", actor=None).splitlines()
+                    if line.startswith("warning")]
+        self.assertEqual(warnings, ['warning: no rev given, replaced title "Просто идея"'])  # and none of a claim
         self.refused("update", "A", "--claim", "5", actor=None, message="set PLANMAP_ACTOR")
 
     def test_mcp_always_has_a_name(self):
