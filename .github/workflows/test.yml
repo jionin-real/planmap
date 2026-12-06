@@ -45,7 +45,7 @@ jobs:
           cd "$outside"
           if out="$(planmap doctor)"; then echo "doctor outside a project must exit 1"; exit 1; fi
           echo "$out"
-          echo "$out" | grep -q "fail project"
+          echo "$out" | grep -Eq "^fail +project"
           project="$(mktemp -d)"
           cd "$project"
           planmap init
