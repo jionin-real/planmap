@@ -112,6 +112,7 @@ form makes the file unreadable. Decisions have no `basis`.
   other reparse points; this holds wherever this document says "symbolic link".
 - A subset of YAML: one-line scalars, `[a, b]` or `- a` lists, the `checks` block.
 - In an unquoted value `#` is part of the value.
+- A value that a YAML reader would take for a date, a number or a special word (`2026-01-02`, `1_000`, `0x10`, `0o7`, `0b1`, `1:30`, `.inf`, `.nan`, `yes`, `null`) is written in quotes, so any YAML reader gets the same text back; planmap reads such values with or without quotes.
 - Unknown keys are kept. Comments are kept, but comments inside a known block move
   to the end of the frontmatter on rewrite.
 - Conflict markers, duplicate keys or invalid values make the file unreadable; it

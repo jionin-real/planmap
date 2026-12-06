@@ -43,6 +43,9 @@ Russian words remain only as recognized input (importer, similar).
 - Unknown frontmatter keys survive a rewrite.
 - A project with a newer or unreadable format marker is refused before anything is read or written.
 - A claim and its task are written together: a failure of either leaves both as before.
+- A new claim replaces the old in one step; the old stays under a second name (a hard link, else a copy) until the task is written. A process killed at any point leaves the old claim or the new one, never none. A stray `.tmp` in `claims/` is ignored by readers and reported by `validate`.
+- After a rename or link the folder is `fsync`ed on POSIX (`osfiles.sync_directory`); Windows has no such call.
+- `import` asks git before it takes the project lock and plans again under the lock from the answers it has: no external program runs while the lock is held.
 - Claims are local state: ignored by git, never part of a task file.
 - Cycle model: each task has a start and an end event; children inherit the
   parent's dependencies; a parent ends after its children.
