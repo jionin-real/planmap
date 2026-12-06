@@ -18,7 +18,7 @@ names, ids and numbers below are invented examples.
 
 1. `planmap init` in the copy.
 2. Read the sources. Write a script (not by hand) that builds the intermediate
-   format file from them; see the planmap README, section "Промежуточный формат".
+   format file from them; see the planmap README, section "Intermediate format" (under "Import").
 3. `planmap import converted.md --source docs/old-plan.md --source TODO.md`
    previews and writes nothing. Add `--id-pattern REGEX` when ids are not marked
    up explicitly.
@@ -48,7 +48,7 @@ Why it was decided.
 
 The first line is the marker. Fields follow the heading, the description after
 an empty line. Other fields: `parent`, `depends_on`, `value`, `effort`,
-`roi_reason`, `created`, `closed`, `commit`, `check`. Full format: planmap README.
+`roi_reason`, `created`, `closed`, `commit`, `check`. Full format: planmap README, section "Intermediate format".
 
 ## Rules for the script
 
