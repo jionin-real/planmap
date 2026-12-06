@@ -52,9 +52,19 @@ def basis_mark(task: Task) -> list[str]:
     return [task.basis] if task.basis else []
 
 
+def _looks_like_mark(title: str) -> bool:
+    words = title.split(None, 1)
+    return title.startswith(("(mine)", "@")) or bool(words) and words[0].casefold() == "assumed"
+
+
 def marked_title(marks: list[str], title: str) -> str:
-    """Marks take their room from the title, so a marked line is no longer than a plain one."""
+    """Marks take their room from the title, so a marked line is no longer than a plain one.
+
+    A title that starts like a mark is shown in double quotes, so it is not taken for one.
+    """
     room = TITLE_CHARS - sum(len(mark) + 1 for mark in marks)
+    if _looks_like_mark(title):
+        return " ".join([*marks, f'"{clip(title, room - 2)}"'])
     return " ".join([*marks, clip(title, room)])
 
 
