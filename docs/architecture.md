@@ -105,6 +105,6 @@ Russian words remain only as recognized input (importer, similar).
 
 `unittest` only; fixtures are invented. `tools/measure.py` builds 500 invented tasks
 and estimates tokens from character counts (not a real tokenizer);
-`tests/test_budget.py` enforces the pessimistic estimate.
+`tests/test_budget.py` enforces the pessimistic estimate, and a separate limit of 1500 for the default `overview`. The real numbers (measured once with `claude -p` on invented data) are in [vision.md](vision.md).
 CI runs the tests, the budget and `tools/smoke.py` (clean install and a run of the
 installed program) on three systems.
