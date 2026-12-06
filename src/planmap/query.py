@@ -31,6 +31,13 @@ def rating(task: Task) -> str:
     return f"v{task.value or '?'}/{task.effort or '?'}"
 
 
+def next_rating(task: Task) -> str:
+    """Like `rating`, but a task without a value prints no `v?` (its effort alone, if known)."""
+    if task.value:
+        return " " + rating(task)
+    return f" /{task.effort}" if task.effort else ""
+
+
 def short_holder(name: str) -> str:
     if len(name) <= HOLDER_HEAD + 1 + HOLDER_TAIL:
         return name
@@ -133,7 +140,7 @@ def render_next(snapshot: Snapshot, today: dt.date, section: str | None = None,
         extra = f" roi{number(task.roi)}" if task.roi is not None else ""
         unblocks = graph.unblocks(task)
         extra += f" unblocks{unblocks}" if unblocks else ""
-        line = f"{task.id} {rating(task)}{extra} {marked_title(claim_mark(graph, task), task.title)}"
+        line = f"{task.id}{next_rating(task)}{extra} {marked_title(claim_mark(graph, task), task.title)}"
         ready.append(line + (f" [{task.parent}]" if task.parent else ""))
     sections = {"checks": checks, "in_progress": working, "ready": ready}
     headings = {"checks": "checks due", "in_progress": "in progress", "ready": "ready"}
@@ -276,9 +283,18 @@ def render_get(snapshot: Snapshot, record_id: str, body_offset: int = 0, me: str
     return "\n".join(out)
 
 
+OVERVIEW_CHECKS = 3  # nearest pending checks on the first page of `overview`
+OVERVIEW_BLOCKERS = 3  # tasks that hold back the most others
+OVERVIEW_SECTIONS = ("open", "done", "deferred", "rejected", "decisions", "failed_checks")
+
+
 def render_overview(snapshot: Snapshot, today: dt.date, section: str | None = None,
                     limit: int = DEFAULT_LIMIT, offset: int = 0, me: str | None = None) -> str:
-    """What is done, open, parked and decided: input for designing new tasks."""
+    """What is done, open, parked and decided: input for designing new tasks.
+
+    Without a section only the counts, work in progress, the nearest checks and
+    the biggest blockers are listed; every other section is one `section=` away.
+    """
     limit = clamp_limit(limit, offset)
     graph = Graph(snapshot, me)
     tasks = list(snapshot.tasks.values())
@@ -289,10 +305,11 @@ def render_overview(snapshot: Snapshot, today: dt.date, section: str | None = No
     def recent(items):
         return sorted(items, key=lambda t: (t.closed or "", t.id), reverse=True)
 
-    failed = [
-        f"{t.id} #{n} {c.due} failed: {clip(c.do, NOTE_CHARS)}"
-        for t in tasks for n, c in enumerate(t.checks, 1) if c.status == "failed"
-    ]
+    def checks_with(state):
+        return [(t, n, c) for t in tasks if t.status != "rejected"
+                for n, c in enumerate(t.checks, 1) if c.status == state]
+
+    failed = sorted(f"{t.id} #{n} {c.due} failed: {clip(c.do, NOTE_CHARS)}" for t, n, c in checks_with("failed"))
     sections = {
         "open": [task_line(graph, t) for t in sorted(by(*OPEN_STATUSES), key=graph.priority)],
         "done": [
@@ -305,7 +322,7 @@ def render_overview(snapshot: Snapshot, today: dt.date, section: str | None = No
             decision_line(d)
             for d in sorted(snapshot.decisions.values(), key=lambda d: (d.date, d.id), reverse=True)
         ],
-        "failed_checks": sorted(failed),
+        "failed_checks": failed,
     }
     out = problem_note(snapshot)
     if section:
@@ -314,14 +331,32 @@ def render_overview(snapshot: Snapshot, today: dt.date, section: str | None = No
     counts = [f"{status} {len(by(status))}" for status in
               ("idea", "approved", "in_progress", "done", "deferred", "rejected")]
     blocked = sum(graph.is_blocked(t) for t in tasks)
-    out.append(f"{len(tasks)} tasks: {', '.join(counts)}; blocked {blocked}; "
-               f"checks due {len(due_checks(snapshot, today))}; decisions {len(snapshot.decisions)}")
-    for name, lines in sections.items():
+    head = (f"{len(tasks)} tasks: {', '.join(counts)}; blocked {blocked}; "
+            f"checks due {len(due_checks(snapshot, today))}")
+    if failed:
+        head += f"; failed checks {len(failed)}"
+    out.append(f"{head}; decisions {len(snapshot.decisions)}")
+
+    working = [task_line(graph, t).replace(" in_progress", "", 1) for t in graph.in_progress()]
+    pending = sorted(checks_with("pending"), key=lambda item: (item[2].due, item[0].id, item[1]))
+    pending_lines = []
+    for t, n, c in pending[:OVERVIEW_CHECKS]:
+        state = "today" if c.due == today.isoformat() else "overdue" if c.due < today.isoformat() else "soon"
+        pending_lines.append(f"{t.id} #{n} {c.due} {state}: {clip(c.do, NOTE_CHARS)}")
+    holding = sorted((t for t in tasks if t.status not in ("done", "rejected") and graph.unblocks(t)),
+                     key=lambda t: (-graph.unblocks(t), t.id))
+    blockers = [f"{t.id} {t.status} blocks{graph.unblocks(t)} {marked_title(basis_mark(t), t.title)}"
+                for t in holding[:OVERVIEW_BLOCKERS]]
+    for title, lines, total in (("in progress", working, len(working)),
+                                ("nearest checks", pending_lines, len(pending)),
+                                ("blocking most", blockers, len(holding))):
         if lines:
-            out.append(f"## {name}")
+            out.append(f"## {title} ({total})")
             out.extend(lines[:limit])
-            if len(lines) > limit:
-                out.append(f"(+{len(lines) - limit}: overview section={name} offset={limit})")
+    if len(working) > limit:
+        out.append(f"(+{len(working) - limit} in progress: overview section=open)")
+    listed = [f"{name} {len(sections[name])}" for name in OVERVIEW_SECTIONS if sections[name]]
+    out.append(f"more, by overview section=<name>: {', '.join(listed)}")
     return "\n".join(out)
 
 
