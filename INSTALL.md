@@ -167,10 +167,16 @@ Remove the program:
 uv tool uninstall planmap
 ```
 
-The plan stays: `.planmap/` is part of the project and is not touched by the commands above. To delete it as well, the user must decide; it cannot be undone except through git history. With the user's explicit yes, in the project root:
+The plan stays: `.planmap/` is part of the project and is not touched by the commands above. Deleting it as well is the user's decision, not yours; once deleted it can be recovered only from git history. With the user's explicit yes, in the project root, if `.planmap/` was committed:
 
 ```bash
 git rm -r .planmap
 ```
 
-(for a project that is not a git repository, delete the `.planmap` folder with the file manager or `rm -r .planmap`). Also remove the planmap block from `AGENTS.md` or `CLAUDE.md`.
+If it was never committed (`git rm` then says the path matches no file), delete the folder instead (macOS and Linux; on Windows use the file manager or `rmdir /s /q .planmap` in `cmd`):
+
+```bash
+rm -r .planmap
+```
+
+Also remove the planmap block from `AGENTS.md` or `CLAUDE.md`.
