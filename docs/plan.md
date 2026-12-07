@@ -63,7 +63,7 @@ Commit hashes in this file are after the authorship rewrite.
 | P-26 | task field `waits`: for what has no date, such as "after deploy" or "waiting for a decision" (decision 42); then release v0.2.0 | 4/M = 2 | P-24, P-25 | accepted | `740d890`, merge `a101c2e` |
 | P-27 | before v0.2.0: `update status=done check=…` works; a bad character in an imported field fails its record only; version 0.2.0 and the tag in `INSTALL.md` and `README.md` | 5/S = 5 | P-26 | accepted | `2532aea`, merge `812b4d9` |
 | P-28 | working copies of one clone see each other's claims and finished tasks (decision 45); two rules for agents: no second task list, say when planmap is unavailable | 5/M = 2.5 | P-27 | accepted | `b6bb1db`, `0238dbb`, `d298c63`, `4a87d11`, merge `2408929` |
-| P-29 | release v0.3.0: version 0.3.0 and the tag in `INSTALL.md` and `README.md` (the user's yes, 2026-12-07) | 5/S = 5 | P-28 | waiting | |
+| P-29 | release v0.3.0: version 0.3.0 and the tag in `INSTALL.md` and `README.md` (the user's yes, 2026-12-07) | 5/S = 5 | P-28 | accepted | `c9f7e13`, merge `66b002e` |
 | U-01 | a mock-up of the local UI for approval | 3/S = 3 | P-23 | waiting | |
 | U-02 | a local server and viewing | 3/M = 1.5 | U-01 | waiting | |
 | U-03 | adding and editing | 4/M = 2 | U-02 | waiting | |
@@ -137,6 +137,8 @@ Commit hashes in this file are after the authorship rewrite.
 - Comparison with a plain plan file, 2026-12-07 (no code; the user said yes to the spend): 6 runs of `claude -p` (model `sonnet`, no session saved, project settings off), a real plan copy outside the repository, three questions answered by ids; the numbers are in `docs/vision.md`, Token use. Input tokens per question 604k/309k/329k against 17k/12k/35k, cost $1.09 against $0.11, turns 50 against 19. Ground truth was taken from the planmap copy and found stale for three approved tasks (the transfer kept the first status of a row), so only the cost and time results and the area question count. Found: the transfer prompt must take the latest status of a cell (P-25). The answers and the copy stay in the architect's scratch directory and are deleted; nothing of the plan content is recorded.
 - P-28, 2026-12-07: the first submission (`d298c63`) was returned for two faults that came from the task's own wording: a copy was recognised by its path, so a renamed folder was refused its own claim, and another copy's claim in force was ignored for a task already `done` here. After `4a87d11`: CI run 47843910667 green in 8 jobs with no failed step; 450 tests after the merge; budget exit 0, descriptions 4918 characters (+12). Independently on invented data: 200 rounds of three copies claiming one task at once, always one winner; a renamed repository, a moved worktree and a copied folder keep their own claims; both faults gone; a planted `.git` file creates nothing in a foreign repository; outside git the answers and files of a 14-call scenario are identical to the previous `master`. Accepted as is: a due check of a task held elsewhere is still listed under `checks due`; refusals show the full path of the other copy. Not checked: a live client, a real read-only sandbox, a submodule.
 
+- P-29, 2026-12-07: the diff is only the version, the tag in `README.md` and `INSTALL.md` and one paragraph in "Updating"; CI run 47854270793 on `c9f7e13` green in 8 jobs; 450 tests and budget exit 0 on the branch. The upgrade rehearsal with a trial tag is the implementer's.
+- Release v0.3.0, 2026-12-07 (the user's yes): the architect corrected the README "Platforms" section (`5867af6`); CI run 47856346234 on that commit green in 8 jobs, one of them after a rerun (macOS 3.14 had got no machine); annotated tag `v0.3.0` and the GitHub release pushed. Without authorization, in temporary directories: clone of the public address, install at `v0.2.0`, update by the README steps to `v0.3.0` (`--version` 0.3.0), two worktrees: `next` lists the other's claim under `elsewhere`, taking it is refused, `validate` clean, `doctor` 9 ok. Not checked: a live client, a read-only sandbox, a submodule.
 
 ## Later
 
@@ -146,7 +148,7 @@ Commit hashes in this file are after the authorship rewrite.
 ## Parallelism
 
 - P-01 → P-02 → P-03 → P-14 went one after another: shared files.
-- In parallel after P-14: P-04 with P-05; P-07 with P-04, P-05, P-06. After that everything is sequential up to P-22. P-13 and P-23 are accepted; v0.1.0 is published, then P-24 to P-27 and v0.2.0, then P-28 (not in a release yet). Next: use on a real project and the remaining remarks.
+- In parallel after P-14: P-04 with P-05; P-07 with P-04, P-05, P-06. After that everything is sequential up to P-22. P-13 and P-23 are accepted; v0.1.0 is published, then P-24 to P-27 and v0.2.0, then P-28, P-29 and v0.3.0. Next: use on a real project and the remaining remarks.
 
 ## Out of scope for v0.1.0
 
