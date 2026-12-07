@@ -51,6 +51,7 @@ Russian words remain only as recognized input (importer, similar).
 - After a rename or link the folder is `fsync`ed on POSIX (`osfiles.sync_directory`); Windows has no such call.
 - `import` asks git before it takes the project lock and plans again under the lock from the answers it has: no external program runs while the lock is held.
 - Claims are local state: ignored by git, never part of a task file. A claim is in force only while its task is `in_progress` (`Graph`), so a claim left by a killed process on another task holds nothing.
+- Readiness is decided in one place (`Graph.is_ready`): `approved`, not `assumed`, no `waits`, no foreign claim, no blockers, no open children, not parked by a parent.
 - Cycle model: each task has a start and an end event; children inherit the
   parent's dependencies; a parent ends after its children.
 
@@ -66,7 +67,7 @@ Russian words remain only as recognized input (importer, similar).
   in those files, and reads no user-level client settings.
 - Descriptions and unknown fields leave only through `get`, framed as stored data.
 - Everything the CLI prints passes through `display.Stream`: control characters (including `ESC`) and bidirectional marks are shown as `\u` escapes, never sent to the terminal.
-- One-line fields (title, reasons, actors, commit, check texts) are checked on write and on read: no line breaks, no invisible or bidirectional characters; text bodies refuse controls and turn `U+2028/9` into newlines.
+- One-line fields (title, reasons, `waits`, actors, commit, check texts) are checked on write and on read: no line breaks, no invisible or bidirectional characters; text bodies refuse controls and turn `U+2028/9` into newlines.
 - The MCP server reads a request line of at most 16 MiB, answers over-deep or broken input with an error code and never exits on a bad request.
 - An OS failure while reading or writing is reported as `could not write/read <path>: <reason>`, exit code 2, never a traceback.
 - The tool never edits the configuration of any agent.

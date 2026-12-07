@@ -69,6 +69,7 @@ changed or reused. Generated ids are `T-XXXX` / `D-XXXX` from
 | `value` | no | 1 to 5 |
 | `effort` | no | `S`, `M`, `L` |
 | `roi_reason`, `commit` | no | single line |
+| `waits` | no | single line: an event or a decision the task waits for; written only when not empty |
 | `created`, `closed` | no | `YYYY-MM-DD` |
 | `created_by`, `closed_by` | no | actor name, single printable line, self-declared |
 | `basis` | no | `assumed` |
@@ -97,6 +98,13 @@ quote, or text after the closing quote that is not a comma, is an error of that 
 project root. If that top level is the home directory or a folder above it, the
 commit is "not checked"; a missing commit is reported with the repository's path.
 
+A task with `waits` is never ready. It is listed apart, under `waiting`, in `next` and
+`overview`, `done` tasks included, `deferred` and `rejected` ones not. Only `waits=""`
+clears it; no date and no change of status does. Its children and the tasks that
+depend on it are not affected by the field. A check still requires a date. The format
+stays version 1: planmap 0.1.0 reads such a file and keeps the line, but ignores it
+and may show the task as ready.
+
 An `assumed` task is left out of the ready list and marked in `search`, `get` and
 `overview`. `update confirm=true` removes `basis` and keeps `source`; on a task
 without the mark it is refused. Dependencies and cycles treat it like any other.
@@ -122,7 +130,7 @@ object, UTF-8, at most 4096 bytes, no control or bidirectional characters:
   `op`: `add`, `update` or `import` (one line per imported record).
 - `changes`: field to `[before, after]`, values at most 80 characters, `null` for "nothing". Lists
   and checks are one short summary in `after`: `+T-4 -T-2`, `#2 pending→passed`.
-  Fields: title, status, parent, value, effort, roi_reason, commit, basis, closed (tasks);
+  Fields: title, status, parent, value, effort, roi_reason, waits, commit, basis, closed (tasks);
   title, date (decisions). `body: true` says the description changed; its text is never written.
 - Claims are not journaled. An update that changes nothing writes nothing.
 - The journal is not a source of truth. A line that cannot be used (broken text, a git conflict
@@ -197,6 +205,6 @@ worktrees and machines do not see them. `import` takes none.
 `rev` (shown by `get`) is derived from the file's content. `update` accepts it with
 any change and refuses a stale one without changing anything. Replacing the
 description requires it. An `update` without `rev` still passes, but when it
-replaces a non-empty `title`, `parent`, `value`, `effort`, `roi_reason` or `commit`,
+replaces a non-empty `title`, `parent`, `value`, `effort`, `roi_reason`, `waits` or `commit`,
 or removes dependencies, the answer carries one warning per field with the old
 value (60 characters at most), for example `no rev given, replaced title "Old"`.
