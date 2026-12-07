@@ -62,6 +62,7 @@ Commit hashes in this file are after the authorship rewrite.
 | P-25 | `prompts/transfer.md`: a status cell with several dated statuses gives the latest; two rows of one task are one record; the script lists doubtful statuses and ids from two rows (found by the plain-file comparison) | 4/S = 4 | P-24 | accepted | `9d074f4`, merge `b339c60` |
 | P-26 | task field `waits`: for what has no date, such as "after deploy" or "waiting for a decision" (decision 42); then release v0.2.0 | 4/M = 2 | P-24, P-25 | accepted | `740d890`, merge `a101c2e` |
 | P-27 | before v0.2.0: `update status=done check=…` works; a bad character in an imported field fails its record only; version 0.2.0 and the tag in `INSTALL.md` and `README.md` | 5/S = 5 | P-26 | accepted | `2532aea`, merge `812b4d9` |
+| P-28 | working copies of one clone see each other's claims and finished tasks (decision 45); two rules for agents: no second task list, say when planmap is unavailable | 5/M = 2.5 | P-27 | waiting | |
 | U-01 | a mock-up of the local UI for approval | 3/S = 3 | P-23 | waiting | |
 | U-02 | a local server and viewing | 3/M = 1.5 | U-01 | waiting | |
 | U-03 | adding and editing | 4/M = 2 | U-02 | waiting | |
