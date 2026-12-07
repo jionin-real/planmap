@@ -31,7 +31,7 @@ git clone https://github.com/jionin-real/planmap planmap
 ```
 
 ```bash
-git -C planmap checkout v0.2.0
+git -C planmap checkout v0.3.0
 ```
 
 ```bash
