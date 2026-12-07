@@ -38,7 +38,7 @@ git -C planmap checkout v0.2.0
 uv tool install ./planmap
 ```
 
-If the user already has a clone, skip the `git clone` and `git -C planmap checkout` commands. If the user gave you a path to a local clone instead of an address, use that path in place of `planmap` in the checkout and install commands and change nothing else in the steps.
+If the user already has a clone, skip the `git clone` and `git -C planmap checkout` commands. If the user gave you a path to a local clone instead of an address, use that path in place of `planmap` in the checkout and install commands and change nothing else in the steps. To update an earlier installation, follow the README, section "Updating", instead.
 
 ```bash
 planmap --version

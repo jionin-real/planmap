@@ -299,8 +299,14 @@ Also only in the project's own rules file, not in the client's global settings: 
 
 ## Updating
 
+The clone stands on a release tag, so fetch the tags and check out the new one (here `v0.2.0`; take the tag of the newest release):
+
 ```bash
-git -C planmap pull
+git -C planmap fetch --tags
+```
+
+```bash
+git -C planmap checkout v0.2.0
 ```
 
 ```bash
