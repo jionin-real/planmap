@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import shlex
 
-from . import display, journal, similar
+from . import display, journal, model, shared, similar
 from .errors import PlanmapError
 from .graph import Graph, due_checks
 from .model import EFFORTS, OPEN_STATUSES, Decision, Task
@@ -101,8 +101,37 @@ def waiting_lines(graph: Graph) -> list[str]:
     return [
         f"{t.id} {t.status} {marked_title(basis_mark(t) + claim_mark(graph, t), t.title, NOTE_CHARS)}"
         f" — {clip(t.waits, NOTE_CHARS)}"
-        for t in graph.waiting()
+        for t in graph.waiting() if graph.elsewhere(t) is None
     ]
+
+
+def _until(record: shared.Record) -> str:
+    return record.expires.strftime(model.CLAIM_TIME)
+
+
+def elsewhere_lines(graph: Graph) -> list[str]:
+    """One line per task that another working copy holds or has closed."""
+    now = model.utc_now()
+    lines = []
+    for key in sorted(graph.away):
+        task, record = graph.tasks[key], graph.away[key]
+        who = f", @{short_holder(record.holder)}" if record.holder else ""
+        if record.expires:
+            who += f" {'until' if record.live(now) else 'expired'} {_until(record)}"
+        lines.append(f"{task.id} {record.state} {marked_title(basis_mark(task), task.title, NOTE_CHARS)}"
+                     f" — {clip(record.folder, NOTE_CHARS)}{who}")
+    return lines
+
+
+def elsewhere_text(task_id: str, record: shared.Record) -> str:
+    """The sentence of refusals and warnings about another working copy."""
+    where = f"another working copy {record.path}"
+    by = f" by {record.holder}" if record.holder else ""
+    if record.live(model.utc_now()):
+        return f"{task_id} is claimed in {where}{by} until {_until(record)}"
+    if record.state == "in_progress":
+        return f"{task_id} is in progress in {where}{by}, with no claim in force"
+    return f"{task_id} is {record.state} in {where}{by}, and that is not merged here"
 
 
 def decision_line(decision: Decision) -> str:
@@ -110,9 +139,10 @@ def decision_line(decision: Decision) -> str:
 
 
 def problem_note(snapshot: Snapshot) -> list[str]:
-    if not snapshot.problems:
-        return []
-    return [f"WARNING: {len(snapshot.problems)} unreadable file(s), not shown; run 'planmap validate'"]
+    notes = [f"WARNING: {note}" for note in snapshot.shared_notes]
+    if snapshot.problems:
+        notes.insert(0, f"WARNING: {len(snapshot.problems)} unreadable file(s), not shown; run 'planmap validate'")
+    return notes
 
 
 def clamp_limit(limit: int, offset: int) -> int:
@@ -141,7 +171,7 @@ def _first_page_quotas(sections: dict[str, list[str]], limit: int) -> dict[str, 
     """Rows per section of `next`: one each first (ready matters most), then the rest in order."""
     quotas = dict.fromkeys(sections, 0)
     room = limit
-    for name in ("ready", "checks", "in_progress", "waiting"):
+    for name in ("ready", "checks", "in_progress", "elsewhere", "waiting"):
         if sections[name] and room:
             quotas[name] = 1
             room -= 1
@@ -155,7 +185,7 @@ def _first_page_quotas(sections: dict[str, list[str]], limit: int) -> dict[str, 
 
 def render_next(snapshot: Snapshot, today: dt.date, section: str | None = None,
                 limit: int = DEFAULT_LIMIT, offset: int = 0, me: str | None = None, cli: bool = False) -> str:
-    """Due checks, work in progress, waiting tasks and ready tasks by ROI.
+    """Due checks, work in progress, tasks of other working copies, waiting and ready tasks by ROI.
 
     Without a section, all but the ready tasks get a small quota, and every
     non-empty section gets a row before any gets a second one, so that a backlog
@@ -170,7 +200,8 @@ def render_next(snapshot: Snapshot, today: dt.date, section: str | None = None,
         if due.check.expect:
             text += f" -> {clip(due.check.expect, NOTE_CHARS)}"
         checks.append(text)
-    working = [task_line(graph, t).replace(" in_progress", "", 1) for t in graph.in_progress()]
+    working = [task_line(graph, t).replace(" in_progress", "", 1) for t in graph.in_progress()
+               if graph.elsewhere(t) is None]
     ready = []
     for task in graph.ready():
         extra = f" roi{number(task.roi)}" if task.roi is not None else ""
@@ -179,8 +210,10 @@ def render_next(snapshot: Snapshot, today: dt.date, section: str | None = None,
         head = " ".join(filter(None, [task.id, rating(task)]))
         line = f"{head}{extra} {marked_title(claim_mark(graph, task), task.title)}"
         ready.append(line + (f" [{task.parent}]" if task.parent else ""))
-    sections = {"checks": checks, "in_progress": working, "waiting": waiting_lines(graph), "ready": ready}
-    headings = {"checks": "checks due", "in_progress": "in progress", "waiting": "waiting", "ready": "ready"}
+    sections = {"checks": checks, "in_progress": working, "elsewhere": elsewhere_lines(graph),
+                "waiting": waiting_lines(graph), "ready": ready}
+    headings = {"checks": "checks due", "in_progress": "in progress", "elsewhere": "elsewhere",
+                "waiting": "waiting", "ready": "ready"}
 
     out = problem_note(snapshot)
     if section:
@@ -289,6 +322,7 @@ def render_get(snapshot: Snapshot, record_id: str, body_offset: int = 0, me: str
         out.extend(line.replace("</extra>", "<\\/extra>") for line in record.extra)
         out.append("</extra>")
     out.append(f"rev: {record.rev}")
+    out[:0] = [f"WARNING: {note}" for note in snapshot.shared_notes]
     if is_task:
         graph = Graph(snapshot, me)
         claim = graph.claim(record)
@@ -301,6 +335,14 @@ def render_get(snapshot: Snapshot, record_id: str, body_offset: int = 0, me: str
                 other = snapshot.task(item)
                 states.append(f"{item}({other.status if other else 'missing'})")
             out.append(f"blocked by: {', '.join(states)}")
+        away = graph.elsewhere(record)
+        if away:
+            line = f"elsewhere: {away.state} in working copy {away.path}"
+            if away.holder:
+                line += f", holder {away.holder}"
+            if away.expires:
+                line += f", claim {'until' if away.live(model.utc_now()) else 'expired'} {_until(away)}"
+            out.append(line)
         holder = graph.parked_by(record)
         if holder and record.status in OPEN_STATUSES:
             out.append(f"on hold: parent {holder.id} is {holder.status}")

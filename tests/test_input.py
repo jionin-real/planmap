@@ -260,7 +260,7 @@ class OSErrorTest(ToolCase):
             answer = self.call("add", ok=False, title="Задача без прав", id="T-X")
         self.assertEqual(answer, "error: could not write T-X: Permission denied")
         self.call("add", title="Другая задача", id="T-Y")
-        with mock.patch.object(store.Project, "_replace", side_effect=denied):
+        with mock.patch.object(store.Project, "replace_file", side_effect=denied):
             answer = self.call("update", ok=False, id="T-Y", status="approved")
         self.assertEqual(answer, "error: could not write T-Y: Permission denied")
         with mock.patch.object(store.Project, "load", side_effect=OSError(errno.EIO, "Input/output error")):

@@ -12,7 +12,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import __version__, journal, model, ops, query
+from . import __version__, journal, model, ops, query, shared
 from .errors import PlanmapError
 from .model import CHECK_STATUSES, EFFORTS, STATUSES
 from .store import Binding, Project
@@ -75,7 +75,7 @@ TOOLS = [
     {
         "name": "next",
         "description": "What to do now: due post-deploy checks, tasks in progress, ready tasks by ROI.",
-        "inputSchema": _object({"section": _str(enum=["checks", "in_progress", "waiting", "ready"]), **PAGING}),
+        "inputSchema": _object({"section": _str(enum=["checks", "in_progress", "elsewhere", "waiting", "ready"]), **PAGING}),
     },
     {
         "name": "search",
@@ -186,13 +186,13 @@ def call_tool(project: Project, name: str, args: dict, actor: str | None = None,
     _check_texts(args)
     args = dict(args)
     if name == "next":
-        return query.render_next(project.load(), ops.today(), me=actor, cli=cli, **args)
+        return query.render_next(shared.load(project), ops.today(), me=actor, cli=cli, **args)
     if name == "search":
         return query.render_search(project.load(), me=actor, cli=cli, **args)
     if name == "get":
         record_id = args.pop("id")
         history = journal.read(project, record_id, last=query.HISTORY_EVENTS) if args.pop("history", False) else None
-        return query.render_get(project.load(), record_id, me=actor, history=history, cli=cli, **args)
+        return query.render_get(shared.load(project), record_id, me=actor, history=history, cli=cli, **args)
     if name == "overview":
         since = args.pop("since", None)
         if args.get("section") == "changes":

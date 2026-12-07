@@ -7,7 +7,7 @@ import datetime as dt
 import os
 import secrets
 
-from . import journal, model, query, similar, store
+from . import journal, model, query, shared, similar, store
 from .errors import PlanmapError
 from .graph import Graph
 from .model import ACTOR_MAX, CLOSED_STATUSES, STATUSES, Check, Claim, Decision, Task
@@ -226,7 +226,8 @@ def update_task(project: store.Project, task_id: str, *, rev: str | None = None,
                 confirm: bool = False, cli: bool = False, **fields) -> tuple[Task, list[str]]:
     """Change the named fields only. Returns the task and warnings.
 
-    Someone else's claim guards the status and the claim itself unless `force`.
+    Someone else's claim guards the status and the claim itself unless `force`. So does what
+    another working copy of the clone left: its claim in force, or a task it has closed or put off.
     """
     if not fields and claim is None and not confirm:
         raise PlanmapError("nothing to change")
@@ -234,7 +235,9 @@ def update_task(project: store.Project, task_id: str, *, rev: str | None = None,
         raise PlanmapError(f"claim must be 0 (release) or 1-{CLAIM_MAX_MINUTES} minutes, got {claim}")
     warnings: list[str] = []
     warnings_journal: list[str] = []
-    with project.lock():
+    # The shared lock is taken inside the project lock, always in this order.
+    writing = claim is not None or "status" in fields
+    with project.lock(), shared.peers(project, writing) as peers:
         snapshot = project.load()
         task = snapshot.task(task_id)
         if task is None:
@@ -262,6 +265,11 @@ def update_task(project: store.Project, task_id: str, *, rev: str | None = None,
         touches_claim = claim is not None or takes or moves
         if foreign and touches_claim and not force:
             raise PlanmapError(f"{_claimed(task.id, foreign)}; nothing changed, {query.claimed_hint(cli)}")
+        away = peers.other(task)
+        guarded = away is not None and (away.state != "in_progress" or away.live(model.utc_now()))
+        if guarded and touches_claim and not force:
+            raise PlanmapError(
+                f"{query.elsewhere_text(task.id, away)}; nothing changed, {query.claimed_hint(cli)}")
 
         if confirm:
             if task.basis != "assumed":
@@ -345,6 +353,18 @@ def update_task(project: store.Project, task_id: str, *, rev: str | None = None,
                 warnings.append(f"claim taken from {foreign.holder}")
             else:
                 warnings.append(_claimed(task.id, foreign))
+        # force replaces the other copy's record even when the status stays as it was.
+        replaces = bool(force and writing and away)
+        if away:
+            text = query.elsewhere_text(task.id, away)
+            warnings.append(f"overridden: {text}" if guarded and replaces else text)
+        if takes or moves or claim or replaces:
+            peers.publish(task, new_claim, actor)
+        elif claim == 0:  # a release only changes this copy's own record
+            record = peers.read(task.id)
+            if record and peers.own(record):
+                peers.publish(task, None, actor)
+        warnings.extend(peers.warnings())
     return task, warnings + warnings_journal
 
 

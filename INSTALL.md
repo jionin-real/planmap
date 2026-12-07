@@ -114,6 +114,8 @@ Add this block to the project's own `AGENTS.md` (Codex) or `CLAUDE.md` (Claude C
 ## Development plan (planmap)
 
 - The plan is in `.planmap/`. Work with it through the planmap tools; do not read the files in bulk.
+- Keep no second task list (`TODO.md`, `ROADMAP.md`, `PLAN.md`) beside planmap. Ordinary documentation in Markdown is fine.
+- If planmap is unavailable or not set up, say so; do not start another task list instead.
 - To learn what to do next, use `next`. For a specific task, `search`, then `get`.
 - When you come up with new tasks, call `overview` first, and `search` before `add`.
 - Add new ideas with status `idea`. Move to `approved` only on the user's decision.
@@ -133,6 +135,8 @@ Without MCP, use this block instead. Replace `<name>` with a stable name for the
 ## Development plan (planmap)
 
 - The plan is in `.planmap/`. Work with it through `planmap` commands; do not read the files in bulk. Options: `planmap <command> --help`.
+- Keep no second task list (`TODO.md`, `ROADMAP.md`, `PLAN.md`) beside planmap. Ordinary documentation in Markdown is fine.
+- If planmap is unavailable or not set up, say so; do not start another task list instead.
 - Before commands that change the plan, set a name: `PLANMAP_ACTOR=<name> planmap update ...`. Without it a task is not claimed.
 - To learn what to do next: `planmap next`. A specific task: `planmap search "words"`, then `planmap get ID`.
 - New tasks: `planmap overview` first, `planmap search` before `planmap add`.
