@@ -408,7 +408,7 @@ In a git repository, an `update` that takes or releases a claim or changes a sta
 
 Returning a task to `idea` or `approved` removes the record. Merging the branch that closed a task ends the notice.
 
-Not seen: other clones and other machines; records not renewed for more than 14 days; two agents under one name in one folder (they count as one); tasks that a copy does not have yet; what `add` and `import` create. The records are found without running git, in an ordinary repository and its linked worktrees (`git worktree`); a submodule's main checkout, a `--separate-git-dir` repository and a repository in the home directory have none. If the git directory cannot be written (a read-only sandbox, for instance), the change is made anyway and the answer warns that the other copies will not see it.
+Not seen: other clones and other machines; records not renewed for more than 14 days; two agents under one name in one folder (they count as one); tasks that a copy does not have yet; what `add` and `import` create. The records are found without running git, in an ordinary repository and its linked worktrees (`git worktree`); a submodule's main checkout, a `--separate-git-dir` repository and a working tree rooted at the home directory or above have none. If the git directory cannot be written (a read-only sandbox, for instance), the change is made anyway and the answer warns that the other copies will not see it.
 
 ## Import
 
