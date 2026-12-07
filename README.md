@@ -37,7 +37,7 @@ git clone https://github.com/jionin-real/planmap planmap
 ```
 
 ```bash
-git -C planmap checkout v0.2.0
+git -C planmap checkout v0.3.0
 ```
 
 ```bash
@@ -318,6 +318,8 @@ uv tool install --reinstall ./planmap
 ```
 
 Projects do not need to be connected again. Chats that are already open pick up the new version after the server restarts.
+
+After updating from 0.2.0, replace the [rules block for agents](#rules-block-for-agents) in the project with the current one: it has two new lines. Version 0.2.0 does not see the records that [working copies of one clone](#working-copies-of-one-clone) share, so update every installation that works with the same clone.
 
 ## Task file
 
