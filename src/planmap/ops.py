@@ -300,10 +300,10 @@ def update_task(project: store.Project, task_id: str, *, rev: str | None = None,
         if fields.get("add_checks"):
             task.checks.extend(build_check(item) for item in fields["add_checks"])
         if fields.get("check"):
-            number, status = fields["check"].get("n"), fields["check"].get("status")
+            number, check_status = fields["check"].get("n"), fields["check"].get("status")
             if not isinstance(number, int) or not 1 <= number <= len(task.checks):
                 raise PlanmapError(f"{task.id} has {len(task.checks)} checks, there is no #{number}")
-            task.checks[number - 1].status = model.check_choice(status, model.CHECK_STATUSES, "check status")
+            task.checks[number - 1].status = model.check_choice(check_status, model.CHECK_STATUSES, "check status")
 
         if takes and not moves and held is None:
             warnings.append("was already in_progress: another chat may be working on it")

@@ -4,6 +4,10 @@ import re
 import unittest
 from pathlib import Path
 
+import tests.helpers  # noqa: F401  (puts src on the path)
+
+from planmap import __version__
+
 ROOT = Path(__file__).resolve().parent.parent
 BLOCK = re.compile(r"```markdown\n(## Development plan \(planmap\)\n.*?)```", re.S)
 
@@ -64,6 +68,13 @@ class PlaceholderTest(unittest.TestCase):
         for name, text in (("INSTALL.md", read("INSTALL.md")), ("README.md Installation", section)):
             for placeholder in ("<repository-url>", "<tag>"):
                 self.assertNotIn(placeholder, text, f"{name}: {placeholder}")
+
+
+class VersionTest(unittest.TestCase):
+    def test_package_and_install_instructions_name_the_same_version(self):
+        self.assertIn(f'\nversion = "{__version__}"\n', read("pyproject.toml"))
+        for name in ("INSTALL.md", "README.md"):
+            self.assertEqual(re.findall(r"checkout (v[\d.]+)", read(name)), [f"v{__version__}"], name)
 
 
 class DocsLanguageTest(unittest.TestCase):
