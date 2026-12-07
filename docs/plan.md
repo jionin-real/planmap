@@ -64,7 +64,7 @@ Commit hashes in this file are after the authorship rewrite.
 | P-27 | before v0.2.0: `update status=done check=…` works; a bad character in an imported field fails its record only; version 0.2.0 and the tag in `INSTALL.md` and `README.md` | 5/S = 5 | P-26 | accepted | `2532aea`, merge `812b4d9` |
 | P-28 | working copies of one clone see each other's claims and finished tasks (decision 45); two rules for agents: no second task list, say when planmap is unavailable | 5/M = 2.5 | P-27 | accepted | `b6bb1db`, `0238dbb`, `d298c63`, `4a87d11`, merge `2408929` |
 | P-29 | release v0.3.0: version 0.3.0 and the tag in `INSTALL.md` and `README.md` (the user's yes, 2026-12-07) | 5/S = 5 | P-28 | accepted | `c9f7e13`, merge `66b002e` |
-| P-30 | 10 000 tasks: no command grows faster than the plan on long dependency chains and deep nesting, a repeatable measurement; `search` and `overview` mark tasks of other working copies; `search` looks into `waits`; two `import` faults | 4/M = 2 | P-29 | waiting | |
+| P-30 | 10 000 tasks: no command grows faster than the plan on long dependency chains and deep nesting, a repeatable measurement; `search` and `overview` mark tasks of other working copies; `search` looks into `waits`; two `import` faults | 4/M = 2 | P-29 | accepted | `9f038ac`, merge `7b0c588` |
 | U-01 | a mock-up of the local UI for approval | 3/S = 3 | P-23 | waiting | |
 | U-02 | a local server and viewing | 3/M = 1.5 | U-01 | waiting | |
 | U-03 | adding and editing | 4/M = 2 | U-02 | waiting | |
@@ -73,10 +73,9 @@ Commit hashes in this file are after the authorship rewrite.
 
 | Remark | From | To |
 |---|---|---|
-| import drops some control characters at the end of a field value (`U+001F`) instead of refusing the record | P-27 report, reproduced 2026-12-07 | P-30 |
-| a `source:` line number of more than 4300 digits raises an unhandled `ValueError` | P-27 report, reproduced 2026-12-07 | P-30 |
-| `search` does not look into `waits` | P-26 report | P-30 |
-| `search` and `overview` show a task held or closed in another working copy as an ordinary one; only `next` and `get` say so | P-28 acceptance | P-30 |
+| import of plain lists and tables still drops a control character at the end of a cell; in the intermediate format a heading that is only `U+001F` counts as empty; a hand-written `waits` line ending in such a character is read without it | P-30 report | later |
+| still quadratic outside the measured shapes: `validate` when every level of a deep nesting is `done` and repeats one unfinished dependency (4000 levels: 2.5 s), `import` of a chain of records that ends in a missing one (4000: 2 s), and by the code `cycles()` inside one large tangle | P-30 report | as is |
+| the reply of `update` and the "similar titles" lines do not mark `(elsewhere)` | P-30 report | later |
 | the shared record is written after the local change: a process killed between the two leaves the other copies unaware | P-28 report | as is |
 | on Windows, reparse points inside `.planmap/` are rejected: a plan in a cloud-synced folder may not be readable | P-05 report | P-08 |
 | installation through uv on Windows and macOS is now checked in CI from the checkout (P-13); the PowerShell and `cmd` commands from the README have not been checked | P-05 report | after v0.1.0 |
@@ -86,7 +85,6 @@ Commit hashes in this file are after the authorship rewrite.
 | the translator wrote titles "CODE: …" and `next` repeated the id; hashes of other repositories must not be put in `source`; a decision without a date goes by `git blame`; conditional checks ("after deploy") do not fit in `check`, the due date is set when the task is closed; references by a shared word do not go in `source`; a large plan is translated by a script, not by hand | P-09 report | P-15 |
 | journal events do not contain `created`, `created_by`, `closed_by` (the actor is in `by`); journal warnings are printed in `get history` and `overview section=changes` | P-20 report | as is |
 | the task body is not checked on reading (by design); the field name in a refusal message is given only for `call_tool` | P-16 acceptance | after v0.1.0 |
-| `validate` is quadratic on a chain of 5000 dependent tasks (15 s), `overview` at nesting 5000 takes 17 s; unnoticeable on hundreds of tasks (R-19); at 10 000 on 2026-12-07: `validate` 64 s on a chain, `next` 19 s and `overview` 29 s on nesting | P-11 review | P-30 |
 | `--id-pattern` with a catastrophic expression hangs `import` (R-20); the expression is set by the user | P-11 review | after v0.1.0 |
 | Windows and macOS, network file systems, power loss and a real client were not checked by the independent review; the README says so | P-11 review | after v0.1.0 |
 | merging branches with ids that differ only in case has not been checked on macOS and Windows | P-05 report, P-11 review | after v0.1.0 |
@@ -139,6 +137,7 @@ Commit hashes in this file are after the authorship rewrite.
 
 - P-29, 2026-12-07: the diff is only the version, the tag in `README.md` and `INSTALL.md` and one paragraph in "Updating"; CI run 47854270793 on `c9f7e13` green in 8 jobs; 450 tests and budget exit 0 on the branch. The upgrade rehearsal with a trial tag is the implementer's.
 - Release v0.3.0, 2026-12-07 (the user's yes): the architect corrected the README "Platforms" section (`5867af6`); CI run 47856346234 on that commit green in 8 jobs, one of them after a rerun (macOS 3.14 had got no machine); annotated tag `v0.3.0` and the GitHub release pushed. Without authorization, in temporary directories: clone of the public address, install at `v0.2.0`, update by the README steps to `v0.3.0` (`--version` 0.3.0), two worktrees: `next` lists the other's claim under `elsewhere`, taking it is refused, `validate` clean, `doctor` 9 ok. Not checked: a live client, a read-only sandbox, a submodule.
+- P-30, 2026-12-07: the diff is in the allowed files; CI run 47868320183 on `9f038ac` green in 8 jobs with no failed step; 471 tests after the merge; budget exit 0, descriptions 4918 characters. Independently on 10 000 invented tasks of five shapes: every command at most 1.1 s (`validate` was 64 s on a chain and 76 s on nesting, now 0.7 s). The implementer compared only reading with the old code; the architect compared 23 000 calls of `add`, `update`, `import` and reading on 1500 random plans outside git: answers and files identical. The four small remarks are gone. Accepted deviation: a line number of 10 digits or more in `source` is a record error, not an unverified reference. Not checked: a live client, times on Windows and macOS.
 
 ## Later
 
@@ -148,7 +147,7 @@ Commit hashes in this file are after the authorship rewrite.
 ## Parallelism
 
 - P-01 → P-02 → P-03 → P-14 went one after another: shared files.
-- In parallel after P-14: P-04 with P-05; P-07 with P-04, P-05, P-06. After that everything is sequential up to P-22. P-13 and P-23 are accepted; v0.1.0 is published, then P-24 to P-27 and v0.2.0, then P-28, P-29 and v0.3.0. Next: use on a real project and the remaining remarks.
+- In parallel after P-14: P-04 with P-05; P-07 with P-04, P-05, P-06. After that everything is sequential up to P-22. P-13 and P-23 are accepted; v0.1.0 is published, then P-24 to P-27 and v0.2.0, then P-28, P-29 and v0.3.0, then P-30 (not in a release yet). Next: use on a real project and the remaining remarks.
 
 ## Out of scope for v0.1.0
 

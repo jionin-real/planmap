@@ -65,6 +65,11 @@ The UI (U-01..U-03) comes after the port (decision 44).
 - Behaviour is written down in `format.md` and `architecture.md`, not left to "as Python
   does it". Known traps: what counts as a space or a digit, letter case, sort order,
   line ends, very large numbers.
+- Known to rest on Python today: which characters are trimmed (`model.SPACE_CHARS` for the
+  intermediate import format; `str.strip()` for plain lists and tables, frontmatter and blank
+  lines); the order of equal tasks and which example cycle is shown follow file order and edge
+  order (`depends_on` as written, then the parent); the top of a ring of parents is the one
+  before the task in the ring.
 - New behaviour has at least one test through the command line or MCP, so it can later
   be run against another program.
 - No Rust code, layers or abstractions are added in advance.

@@ -196,6 +196,8 @@ copies of a clone share is below. `import` takes none.
   the claim was taken from. Other changes pass with a warning.
 - Without an actor nothing is claimed.
 - An `approved` task claimed by someone else is not ready.
+- A title that begins like a mark (`(mine)`, `@`, `assumed`, `(elsewhere)`) is
+  shown in double quotes.
 - Lists show `(mine)` or `@holder`, a long name cut to 8 characters, `…` and the
   last 5; `get` shows the full name and the expiry. Marks take their room from the
   title, so a marked line is no longer than a plain one.
@@ -239,7 +241,8 @@ may be empty; `expires` is set only for a claim of a task in progress.
 - A task with a counting record is not ready; `next` lists it under `elsewhere` and
   `get` names the copy. A claim in force, or a state `done`, `rejected` or
   `deferred`, refuses a change of status and `claim` without `force`; `in_progress`
-  without a claim in force only warns. `search` and `overview` do not look at them.
+  without a claim in force only warns. `search` and `overview`
+  mark the line of such a task `(elsewhere)`.
 - If the records cannot be read, locked or written, the change of the plan is made
   anyway with a warning. `doctor` and `validate` do not read them.
 

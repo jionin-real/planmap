@@ -32,7 +32,7 @@
                       so arguments, checks and answers are the same
                       ops  ->  query, only to word the reply to a change
                       graph, similar, model are shared
-    shared  ->  <git common dir>/planmap/   (next, get, update)
+    shared  ->  <git common dir>/planmap/   (next, get, search, overview, update)
 
 Hints in answers (paging footers, `force`, `since`) are worded once, in `query.py`: `server.call_tool(..., cli=True)`, passed only by `cli.py`, turns them into `planmap` commands; MCP words are unchanged.
 
@@ -55,6 +55,10 @@ Russian words remain only as recognized input (importer, similar).
 - Claims are local state: ignored by git, never part of a task file. A claim is in force only while its task is `in_progress` (`Graph`), so a claim left by a killed process on another task holds nothing.
 - Readiness is decided in one place (`Graph.is_ready`): `approved`, not `assumed`, no `waits`, no foreign claim, no counting record of another working copy, no blockers, no open children, not parked by a parent.
 - The shared record is written after the claim and the task file, under the project lock and then the shared one; a failure to share is a warning, never an undone change.
+- The cost of an answer grows with the plan, not with its depth: what a task takes from its
+  parents is computed for all tasks in one pass (`Graph._index`), cycles are searched only inside
+  strongly connected parts, and nothing recurses. Checked by `tests/test_growth.py`;
+  `tools/scale.py` times the commands on 10 000 invented tasks (not in CI).
 - Cycle model: each task has a start and an end event; children inherit the
   parent's dependencies; a parent ends after its children.
 
