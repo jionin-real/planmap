@@ -271,7 +271,7 @@ class Project:
                 continue
             try:
                 model.check_id(path.name)
-                snapshot.claims[path.name] = model.parse_claim(_read_text(path))
+                snapshot.claims[path.name] = model.parse_claim(read_text(path))
             except FileNotFoundError:  # released while we were reading
                 continue
             except (PlanmapError, OSError, UnicodeDecodeError) as error:
@@ -280,7 +280,7 @@ class Project:
     def read(self, kind: str, path: Path):
         if model.is_device_name(path.stem):  # opening it on Windows could reach the device
             raise ParseError(f"invalid id {path.stem!r}: Windows reserves this name for a device")
-        text = _read_text(path)
+        text = read_text(path)
         parse = model.parse_task if kind == "task" else model.parse_decision
         record = parse(text)
         if record.id != path.stem:
@@ -315,7 +315,7 @@ class Project:
         if create:
             self.create_file(path, text)
         else:
-            self._replace(path, text)
+            self.replace_file(path, text)
         record.rev = revision(text)
 
     def prepare_claim(self, task_id: str) -> Path:
@@ -387,7 +387,7 @@ class Project:
             return aside
         except OSError:  # no hard links here: a copy, or nothing for a claim that cannot be read
             try:
-                text = _read_text(path)
+                text = read_text(path)
             except (PlanmapError, OSError, UnicodeDecodeError):
                 return None
         temp = self._write_temp(path, text)
@@ -412,13 +412,13 @@ class Project:
             self.create_file(path, _GITIGNORE)
             return
         try:
-            text = _read_text(path)
+            text = read_text(path)
         except (PlanmapError, OSError, UnicodeDecodeError) as error:
             raise PlanmapError(f"{self.relative(path)}: {error}") from None
         if any(line.strip().strip("/") == CLAIMS for line in text.split("\n")):
             return
         separator = "" if not text or text.endswith("\n") else "\n"
-        self._replace(path, f"{text}{separator}{CLAIMS}/\n")
+        self.replace_file(path, f"{text}{separator}{CLAIMS}/\n")
 
     def create_file(self, path: Path, text: str) -> None:
         """Atomically create a file, never overwriting an existing one."""
@@ -439,7 +439,7 @@ class Project:
             with contextlib.suppress(OSError):
                 osfiles.unlink(temp)
 
-    def _replace(self, path: Path, text: str) -> None:
+    def replace_file(self, path: Path, text: str) -> None:
         """Atomically put `text` in place of a file; a failure leaves the file as it was."""
         temp = self._write_temp(path, text)
         try:
@@ -489,7 +489,7 @@ def _check_format(base: Path) -> None:
     if not os.path.lexists(path):
         return
     try:
-        text = _read_text(path).strip()
+        text = read_text(path).strip()
     except (PlanmapError, OSError, UnicodeDecodeError) as error:
         raise PlanmapError(f"{path}: {error}; the project is left untouched") from None
     number = text.lstrip("0") if re.fullmatch(r"[0-9]+", text) else ""
@@ -511,7 +511,7 @@ def _require_real_dir(path: Path) -> None:
         raise PlanmapError(f"{path} must be a real directory, not a link or a file")
 
 
-def _read_text(path: Path) -> str:
+def read_text(path: Path) -> str:
     """The text of a file of the plan, without a byte order mark."""
     try:
         handle = osfiles.open_read(path)

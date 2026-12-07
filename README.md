@@ -406,9 +406,11 @@ In a git repository, an `update` that takes or releases a claim or changes a sta
 - refuse to claim it or change its status without `force` while the claim is in force, or when the task is `done`, `rejected` or `deferred` there and that is not merged yet;
 - only warn when it is `in_progress` there without a claim in force.
 
-Returning a task to `idea` or `approved` removes the record. Merging the branch that closed a task ends the notice.
+Returning a task to `idea` or `approved` removes the record. Merging the branch that closed a task ends the notice. A claim in force in another copy counts even if the task is already `done` or `rejected` here.
 
-Not seen: other clones and other machines; records not renewed for more than 14 days; two agents under one name in one folder (they count as one); tasks that a copy does not have yet; what `add` and `import` create. The records are found without running git, in an ordinary repository and its linked worktrees (`git worktree`); a submodule's main checkout, a `--separate-git-dir` repository and a working tree rooted at the home directory or above have none. If the git directory cannot be written (a read-only sandbox, for instance), the change is made anyway and the answer warns that the other copies will not see it.
+A copy is recognised by its place in the git directory, not by its path: the main working copy, or the name of a linked worktree. So renaming or moving a folder (`git worktree move`) changes nothing, and a worktree removed and created again under the same name counts as the same copy.
+
+Not seen: other clones and other machines; records not renewed for more than 14 days; two agents under one name in one working copy (they count as one); tasks that a copy does not have yet; what `add` and `import` create. The records are found without running git, in an ordinary repository and its linked worktrees (`git worktree`); a submodule's main checkout, a `--separate-git-dir` repository and a working tree rooted at the home directory or above have none. If the git directory cannot be written (a read-only sandbox, for instance), the change is made anyway and the answer warns that the other copies will not see it.
 
 ## Import
 

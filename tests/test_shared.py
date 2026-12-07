@@ -4,6 +4,7 @@ import contextlib
 import datetime as dt
 import io
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -164,7 +165,7 @@ class TwoCopiesTest(Copies):
     def test_the_record(self):
         self.take(self.a)
         text = self.record_path(self.a).read_text(encoding="utf-8")
-        self.assertRegex(text, rf"\Acopy: .*copy-a\nstate: in_progress\nholder: agent-a\n"
+        self.assertRegex(text, rf"\Atree: main\ncopy: .*copy-a\nstate: in_progress\nholder: agent-a\n"
                                rf"expires: \S+Z\nupdated: \S+Z\n\Z")
         self.assertEqual(self.record_path(self.a), self.record_path(self.b))
         # "." is the key of a project in the root of its working tree.
@@ -333,6 +334,70 @@ class TwoCopiesTest(Copies):
         self.assertNotIn("looked into", out + err)
 
 
+class MovedCopyTest(Copies):
+    """A copy is its place in the common git directory; its path is only shown."""
+
+    def assert_still_own(self, root):
+        self.assertNotIn("elsewhere", self.ok(root, "next", actor="agent-a"))
+        self.assertIn("in progress (1):\nT-1 (mine)", self.ok(root, "next", actor="agent-a"))
+        answer = self.ok(root, "update", "T-1", "--status", "done", actor="agent-a")
+        self.assertNotIn("warning", answer)
+
+    def test_the_repository_folder_is_renamed(self):
+        self.take(self.a)
+        moved = self.base / "renamed"
+        self.tree_a.rename(moved)
+        self.assert_still_own(moved)
+        self.assertEqual(self.record(moved).copy, str(moved))
+
+    def test_a_linked_worktree_is_moved(self):
+        self.take(self.b, actor="agent-a")
+        self.assertEqual(self.record(self.b).tree, "worktrees/copy-b")
+        moved = self.base / "moved-b"
+        git(self.tree_a, "worktree", "move", str(self.tree_b), str(moved))
+        self.assert_still_own(moved)
+        self.assertIn("T-1 done Invented work T-1 — moved-b", self.elsewhere(self.a))
+
+    def test_a_copy_of_the_whole_folder_owns_its_records(self):
+        self.take(self.a)
+        copied = self.base / "copied"
+        shutil.copytree(self.tree_a, copied)
+        self.assert_still_own(copied)
+
+    def test_a_worktree_created_again_under_the_same_name_is_the_same_copy(self):
+        self.take(self.b, actor="agent-a")
+        git(self.tree_a, "worktree", "remove", "--force", str(self.tree_b))
+        git(self.tree_a, "worktree", "add", "-q", str(self.tree_b), "other")
+        self.assertNotIn("elsewhere", self.ok(self.b, "next"))
+
+
+class ClosedHereTest(Copies):
+    """A claim in force elsewhere counts even for a task that is closed here."""
+
+    def test_a_live_claim_on_a_task_closed_here(self):
+        for status in ("done", "rejected"):
+            with self.subTest(status=status):
+                for root in (self.a, self.b):
+                    self.ok(root, "update", "T-1", "--status", status, "--force", actor="agent-a")
+                self.assertNotIn("elsewhere", self.ok(self.b, "next"))
+                self.take(self.a)
+
+                self.assertIn("T-1 in_progress", self.elsewhere(self.b))
+                self.assertIn("elsewhere: in_progress", self.ok(self.b, "get", "T-1"))
+                error = self.refused(self.b, "update", "T-1", "--status", "in_progress", actor="agent-b")
+                self.assertIn(f"claimed in another working copy {self.a} by agent-a", error)
+                self.assertEqual(self.record(self.a).holder, "agent-a")
+
+                # Once the other copy has closed it, nothing is left to say here.
+                self.ok(self.a, "update", "T-1", "--status", status, actor="agent-a")
+                self.assertNotIn("elsewhere", self.ok(self.b, "next"))
+
+                self.take(self.a)
+                answer = self.take(self.b, "T-1", "agent-b", "--force")
+                self.assertIn("warning: overridden: T-1 is claimed in another working copy", answer)
+                self.assertEqual(self.record(self.b).holder, "agent-b")
+
+
 class SubfolderTest(Copies):
     SUBFOLDER = "apps/web"
 
@@ -490,7 +555,7 @@ class UnwritableTest(Copies):
     def test_every_step_that_may_fail(self):
         """Without permissions to rely on: the shared lock, its file or the record refuses."""
         denied = PermissionError(13, "Permission denied")
-        open_lock, locked, replace, locks = osfiles.open_lock, osfiles.locked, store.Project._replace, []
+        open_lock, locked, replace, locks = osfiles.open_lock, osfiles.locked, store.Project.replace_file, []
 
         def open_of_the_project_only(path):
             if ".git" in Path(path).parts:
@@ -510,7 +575,7 @@ class UnwritableTest(Copies):
 
         for target, name, fake in ((osfiles, "open_lock", open_of_the_project_only),
                                    (osfiles, "locked", lock_once),
-                                   (store.Project, "_replace", replace_in_the_project_only)):
+                                   (store.Project, "replace_file", replace_in_the_project_only)):
             with self.subTest(step=name):
                 with mock.patch.object(target, name, fake):
                     self.assert_goes_through()

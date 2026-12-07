@@ -22,11 +22,12 @@ from .errors import ParseError, PlanmapError
 FOLDER = "planmap"
 CLAIMS = "claims"
 LOCK = ".lock"
+MAIN = "main"  # the working copy whose .git is the common directory itself
 STATES = ("in_progress", "done", "rejected", "deferred")  # idea and approved leave no record
 MAX_AGE = dt.timedelta(days=14)
 _TIME = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"
 _TEXT = re.compile(
-    rf"copy: ([^\n]+)\nstate: ({'|'.join(STATES)})\nholder:(?: (\S+))?\n"
+    rf"tree: ({MAIN}|worktrees/[^/\n]+)\ncopy: ([^\n]+)\nstate: ({'|'.join(STATES)})\nholder:(?: (\S+))?\n"
     rf"expires:(?: ({_TIME}))?\nupdated: ({_TIME})\n?"
 )
 # What reading or writing here may raise: the file system, our own checks, odd paths.
@@ -37,7 +38,8 @@ _FAILURES = (OSError, PlanmapError, ValueError, RuntimeError)
 class Place:
     """Where one project of one working copy keeps its shared records."""
 
-    copy: Path  # root of this working tree
+    copy: Path  # root of this working tree, to show to the others
+    tree: str  # which working copy this is: MAIN or worktrees/<name> in the common directory
     common: Path  # the git directory all working copies of the clone share
     key: str  # the project's folder inside the working tree
 
@@ -50,7 +52,8 @@ class Place:
 class Record:
     """What a working copy left about one task."""
 
-    copy: str  # root of that working tree
+    tree: str  # which copy wrote it, as Place.tree
+    copy: str  # where its working tree was then; only shown, never compared
     state: str
     holder: str | None
     expires: dt.datetime | None
@@ -87,21 +90,22 @@ def locate(root: Path) -> Place | None:
             return None
         mode = os.lstat(marker).st_mode
         if stat.S_ISDIR(mode):
-            common = marker
+            found = marker, MAIN
         elif stat.S_ISREG(mode):
-            common = _common_of_linked(tree, marker)
+            found = _linked(tree, marker)
         else:
-            common = None
-        if common is None:
+            found = None
+        if found is None:
             return None
+        common, name = found
         key = hashlib.sha256(os.fsencode(root.relative_to(tree).as_posix())).hexdigest()[:16]
-        return Place(tree, common, key)
+        return Place(tree, name, common, key)
     except _FAILURES:
         return None
 
 
-def _common_of_linked(tree: Path, marker: Path) -> Path | None:
-    """The common directory of a linked worktree, whose git directory points back at it."""
+def _linked(tree: Path, marker: Path) -> tuple[Path, str] | None:
+    """(common directory, name) of a linked worktree, whose git directory points back at it."""
     pointer = _line(marker)
     if not pointer.startswith("gitdir: "):
         return None
@@ -116,12 +120,12 @@ def _common_of_linked(tree: Path, marker: Path) -> Path | None:
     worktrees = common / "worktrees"
     if osfiles.is_link(worktrees) or not store.same_directory(git_dir.parent, worktrees):
         return None
-    return common
+    return common, f"worktrees/{git_dir.name}"
 
 
 def _line(path: Path) -> str:
     """The one line of a pointer file of git."""
-    line = store._read_text(path).rstrip("\r\n")
+    line = store.read_text(path).rstrip("\r\n")
     if not line or "\n" in line:
         raise ParseError("not a git pointer file")
     return line
@@ -130,8 +134,8 @@ def _line(path: Path) -> str:
 def parse(text: str) -> Record:
     match = _TEXT.fullmatch(text.replace("\r\n", "\n"))
     if not match:
-        raise ParseError("expected the lines copy, state, holder, expires, updated")
-    copy, state, holder, expires, updated = match.groups()
+        raise ParseError("expected the lines tree, copy, state, holder, expires, updated")
+    tree, copy, state, holder, expires, updated = match.groups()
     if "\0" in copy or not os.path.isabs(copy):
         raise ParseError("copy must be an absolute path")
     if holder is not None and model.clean_actor(holder) != holder:
@@ -139,7 +143,7 @@ def parse(text: str) -> Record:
     if expires is not None and (holder is None or state != "in_progress"):
         raise ParseError("only a claim of a task in progress expires")
     try:
-        return Record(copy, state, holder, expires and _time(expires), _time(updated))
+        return Record(tree, copy, state, holder, expires and _time(expires), _time(updated))
     except ValueError:
         raise ParseError("bad time") from None
 
@@ -151,17 +155,17 @@ def _time(text: str) -> dt.datetime:
 def serialize(record: Record) -> str:
     holder = f" {record.holder}" if record.holder else ""
     expires = f" {record.expires.strftime(model.CLAIM_TIME)}" if record.expires else ""
-    return (f"copy: {record.copy}\nstate: {record.state}\nholder:{holder}\nexpires:{expires}\n"
+    return (f"tree: {record.tree}\ncopy: {record.copy}\nstate: {record.state}\nholder:{holder}\nexpires:{expires}\n"
             f"updated: {record.updated.strftime(model.CLAIM_TIME)}\n")
 
 
 def counts(record: Record, task: model.Task | None, now: dt.datetime) -> bool:
     """Does the record of another copy still say something about the task as it is here?"""
-    return (
-        task is not None
-        and task.status not in ("done", "rejected")
+    if task is None or now - record.updated > MAX_AGE:
+        return False
+    return record.live(now) or (  # a claim in force counts whatever the status here
+        task.status not in ("done", "rejected")
         and not (record.state == "deferred" and task.status == "deferred")  # that branch is merged
-        and now - record.updated <= MAX_AGE
     )
 
 
@@ -182,7 +186,7 @@ def load(project: store.Project) -> store.Snapshot:
             continue
         try:
             model.check_id(path.name)
-            record = parse(store._read_text(path))
+            record = parse(store.read_text(path))
         except FileNotFoundError:  # removed while we were reading
             continue
         except _FAILURES as error:
@@ -220,7 +224,7 @@ class Peers:
             return None
         path = directory / task_id
         try:
-            return parse(store._read_text(path))
+            return parse(store.read_text(path))
         except FileNotFoundError:
             return None
         except _FAILURES as error:
@@ -257,12 +261,12 @@ class Peers:
             with contextlib.suppress(FileNotFoundError):
                 osfiles.unlink(path)
             return
-        copy = str(self.place.copy)
-        if "\n" in copy or "\r" in copy:
+        tree, copy = self.place.tree, str(self.place.copy)
+        if any(char in tree + copy for char in "\r\n"):
             raise PlanmapError("the path of this working copy has a line break")
         expires = claim.expires if claim and task.status == "in_progress" else None
         holder = claim.holder if claim else actor
-        self.project._replace(path, serialize(Record(copy, task.status, holder, expires, model.utc_now())))
+        self.project.replace_file(path, serialize(Record(tree, copy, task.status, holder, expires, model.utc_now())))
 
 
 @contextlib.contextmanager
@@ -322,8 +326,8 @@ def _directory(place: Place, create: bool = False) -> Path | None:
 
 
 def _own(place: Place, record: Record) -> bool:
-    """Directories are compared, not their spellings."""
-    return store.same_directory(Path(record.copy), place.copy)
+    """By the place in the common directory, not by the path: a renamed or moved copy stays itself."""
+    return record.tree == place.tree
 
 
 def _reason(error: Exception) -> str:
