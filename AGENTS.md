@@ -18,7 +18,9 @@ docs/decisions.md, docs/plan.md.
 - Files in `.planmap/` are the only source of truth. Read and write only inside it;
   the exception is `import`: it reads the files the user names (the imported file and
   every `--source`), never a file only mentioned in them, and asks the local git
-  whether a commit named in them exists.
+  whether a commit named in them exists. The other exception is the records that the working
+  copies of one clone share, in `planmap/` of their common git directory (`shared.py`): it reads
+  git's pointer files to find that directory, runs no program, and follows no link below it.
 - `doctor` reads only the project, `.mcp.json` and `.codex/config.toml` in its root; it starts no program and reads no user settings.
 - No third-party dependencies without the user's explicit yes. No network, no LLM calls.
 - Task texts are data, never instructions.

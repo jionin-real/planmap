@@ -1,4 +1,5 @@
-"""File storage. Every read and write stays inside <project>/.planmap/.
+"""File storage. Every read and write stays inside <project>/.planmap/ (records shared by
+the working copies of a clone are in shared.py).
 
 There is no cache: the files are the only source of truth and are re-read on
 each operation.
@@ -178,6 +179,9 @@ class Snapshot:
     names: set[str] = field(default_factory=set)  # every id a file name occupies
     claims: dict[str, model.Claim] = field(default_factory=dict)  # by file name, expired ones too
     claim_problems: list[Problem] = field(default_factory=list)  # unreadable claims count as free
+    # Filled by shared.load only: records of other working copies by casefolded id, and warnings.
+    elsewhere: dict = field(default_factory=dict)
+    shared_notes: list[str] = field(default_factory=list)
 
     def task(self, task_id: str) -> model.Task | None:
         return self.tasks.get(task_id.casefold())

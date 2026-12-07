@@ -175,7 +175,7 @@ Six tools, the same in MCP and on the command line:
 
 | Tool | Parameters | What it does |
 |---|---|---|
-| `next` | `section` (`checks`, `in_progress`, `waiting`, `ready`), `limit`, `offset` | what to do now: due post-deploy checks, tasks in progress, waiting tasks, ready tasks by ROI |
+| `next` | `section` (`checks`, `in_progress`, `elsewhere`, `waiting`, `ready`), `limit`, `offset` | what to do now: due post-deploy checks, tasks in progress, tasks held or closed in other working copies, waiting tasks, ready tasks by ROI |
 | `search` | `query`, `status` (a status, `open` or `blocked`), `parent`, `limit`, `offset` | find tasks and decisions, one line each |
 | `get` | `id`, `body_offset`, `history` | one task or decision in full, with blockers, children and `rev`; `history=true` adds its last 3 changes from the journal |
 | `add` | `title`, `kind` (`task` or `decision`), `description`, `id`, `status`, `parent`, `value`, `effort`, `roi_reason`, `waits`, `depends_on`, `checks`, `force` | create a task or record a decision; refuses similar titles unless `force` |
@@ -260,6 +260,8 @@ Add this block only to the rules file of the project itself (`CLAUDE.md` for Cla
 ## Development plan (planmap)
 
 - The plan is in `.planmap/`. Work with it through the planmap tools; do not read the files in bulk.
+- Keep no second task list (`TODO.md`, `ROADMAP.md`, `PLAN.md`) beside planmap. Ordinary documentation in Markdown is fine.
+- If planmap is unavailable or not set up, say so; do not start another task list instead.
 - To learn what to do next, use `next`. For a specific task, `search`, then `get`.
 - When you come up with new tasks, call `overview` first, and `search` before `add`.
 - Add new ideas with status `idea`. Move to `approved` only on the user's decision.
@@ -281,6 +283,8 @@ Also only in the project's own rules file, not in the client's global settings: 
 ## Development plan (planmap)
 
 - The plan is in `.planmap/`. Work with it through `planmap` commands; do not read the files in bulk. Options: `planmap <command> --help`.
+- Keep no second task list (`TODO.md`, `ROADMAP.md`, `PLAN.md`) beside planmap. Ordinary documentation in Markdown is fine.
+- If planmap is unavailable or not set up, say so; do not start another task list instead.
 - Before commands that change the plan, set a name: `PLANMAP_ACTOR=<name> planmap update ...`. Without it a task is not claimed.
 - To learn what to do next: `planmap next`. A specific task: `planmap search "words"`, then `planmap get ID`.
 - New tasks: `planmap overview` first, `planmap search` before `planmap add`.
@@ -360,11 +364,11 @@ Every change made through planmap (`add`, `update`, `import`) is also recorded a
 
 ## How "what to do" is computed
 
-- A task is **ready** if its status is `approved`, all its dependencies are `done`, it has no unfinished child tasks, and its parent is not `deferred` or `rejected`. A task with `waits` is never ready.
+- A task is **ready** if its status is `approved`, all its dependencies are `done`, it has no unfinished child tasks, and its parent is not `deferred` or `rejected`. A task with `waits` is never ready, nor is one that another working copy holds or has closed (see [Parallel work](#parallel-work)).
 - A parent's dependencies apply to its children too.
 - Dependencies that would make tasks wait for each other in a circle (including through a parent) are rejected.
 - Order: ROI = `value` / weight of `effort` (S=1, M=2, L=4), then the number of tasks it unblocks. Tasks without an estimate go last.
-- `next` also shows `pending` checks whose date has come, tasks in progress, and waiting tasks.
+- `next` also shows `pending` checks whose date has come, tasks in progress, tasks of other working copies (`elsewhere`), and waiting tasks.
 
 ## Waiting for something without a date
 
@@ -391,8 +395,20 @@ If the event happens at once, no `waits` is needed: add the dated check directly
 - New ids are random (`T-7K3Q`), so different branches and chats do not issue the same numbers in practice. A collision of the random suffix is unlikely but possible; it shows up the same way as a name collision below.
 - The same name created in two branches with different content gives a git conflict. Names that differ only in letter case are found by `planmap validate` where the file system is case-sensitive; where it is not (usually Windows and macOS), two such files cannot lie side by side, and merging such branches there was not checked.
 - Several chats in one working copy write in turn (a lock), and `update` changes only the passed fields. The description can be replaced entirely only with a `rev` from a fresh `get`.
-- Different branches and worktrees each see their own files; the changes converge on merge. A merge can create a cycle or another inconsistency, so run `planmap validate`.
+- Different branches and worktrees each see their own files; the changes converge on merge. What the worktrees of one clone tell each other before that is described below. A merge can create a cycle or another inconsistency, so run `planmap validate`.
 - Ids are not reused while task files exist. A file deleted by hand frees a name that was given by hand, so do not delete tasks.
+
+### Working copies of one clone
+
+In a git repository, an `update` that takes or releases a claim or changes a status also leaves a small record in the git directory that the working copies of a clone share (`.git/planmap/`; it is never committed or pushed). The other copies then:
+
+- do not offer that task as ready, and list it under `elsewhere` in `next` (and in `get`) with the folder of the copy, the holder and the end of the claim;
+- refuse to claim it or change its status without `force` while the claim is in force, or when the task is `done`, `rejected` or `deferred` there and that is not merged yet;
+- only warn when it is `in_progress` there without a claim in force.
+
+Returning a task to `idea` or `approved` removes the record. Merging the branch that closed a task ends the notice.
+
+Not seen: other clones and other machines; records not renewed for more than 14 days; two agents under one name in one folder (they count as one); tasks that a copy does not have yet; what `add` and `import` create. The records are found without running git, in an ordinary repository and its linked worktrees (`git worktree`); a submodule's main checkout, a `--separate-git-dir` repository and a repository in the home directory have none. If the git directory cannot be written (a read-only sandbox, for instance), the change is made anyway and the answer warns that the other copies will not see it.
 
 ## Import
 

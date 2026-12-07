@@ -5,7 +5,8 @@ Rules:
 * a child inherits the dependencies of all its parents;
 * a parent is finished after its children;
 * a task that waits for something (`waits`) is not ready; its children and dependants are not touched;
-* an assumed task, or one claimed by someone else, is not ready.
+* an assumed task, or one claimed by someone else, is not ready;
+* a task that another working copy holds or has closed (see shared.counts) is not ready.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass
 
-from . import model
+from . import model, shared
 from .model import OPEN_STATUSES, Check, Claim, Task
 from .store import Snapshot
 
@@ -31,6 +32,8 @@ class Graph:
         # between the claim and the task file does not hold the task.
         self.claims = {name: claim for name, claim in snapshot.claims.items() if claim.expires > now
                        and getattr(snapshot.task(name), "status", None) == "in_progress"}
+        self.away = {key: record for key, record in snapshot.elsewhere.items()
+                     if shared.counts(record, self.tasks.get(key), now)}
         self.children: dict[str, list[str]] = {}
         for key, task in self.tasks.items():
             if task.parent:
@@ -90,12 +93,17 @@ class Graph:
         claim = self.claim(task)
         return claim if claim and claim.holder != self.me else None
 
+    def elsewhere(self, task: Task) -> shared.Record | None:
+        """What another working copy says about the task, if that counts."""
+        return self.away.get(task.id.casefold())
+
     def is_ready(self, task: Task) -> bool:
         return (
             task.status == "approved"
             and task.basis is None
             and not task.waits
             and self.foreign_claim(task) is None
+            and self.elsewhere(task) is None
             and not self.blockers(task)
             and not self.has_open_children(task)
             and self.parked_by(task) is None

@@ -124,7 +124,7 @@ def _add_tool_commands(commands) -> None:
                             help="to verify after deploy; DUE is YYYY-MM-DD, EXPECT may be \"\"; repeatable")
 
     nxt = command("next", "what to do now")
-    nxt.add_argument("--section", help="checks, in_progress, waiting or ready")
+    nxt.add_argument("--section", help="checks, in_progress, elsewhere, waiting or ready")
     paging(nxt)
 
     search = command("search", "find tasks and decisions")
