@@ -60,6 +60,7 @@ Commit hashes in this file are after the authorship rewrite.
 |---|---|---|---|---|---|
 | P-24 | fixes before others use it: `update` without `rev` shows what it replaced (R-6), titles that look like marks (R-22), `commit:` against a foreign repository (R-8), hints in the CLI's own words, a claim left on a task that is not in progress, private names, a comma in `source`, Python 3.12 and 3.13 in CI | 4/M = 2 | P-23 | accepted | `d5810b2`, merge `bcc33fe` |
 | P-25 | `prompts/transfer.md`: a status cell with several dated statuses gives the latest; two rows of one task are one record; the script lists doubtful statuses and ids from two rows (found by the plain-file comparison) | 4/S = 4 | P-24 | accepted | `9d074f4`, merge `b339c60` |
+| P-26 | task field `waits`: for what has no date, such as "after deploy" or "waiting for a decision" (decision 42); then release v0.2.0 | 4/M = 2 | P-24, P-25 | prompt issued | |
 | U-01 | a mock-up of the local UI for approval | 3/S = 3 | P-23 | waiting | |
 | U-02 | a local server and viewing | 3/M = 1.5 | U-01 | waiting | |
 | U-03 | adding and editing | 4/M = 2 | U-02 | waiting | |
