@@ -113,12 +113,14 @@ def _apply_simple_fields(task: Task, fields: dict) -> None:
         task.effort = None if not raw else model.check_choice(str(raw).upper(), tuple(model.EFFORTS), "effort")
     if "roi_reason" in fields:
         task.roi_reason = model.one_line(fields["roi_reason"])
+    if "waits" in fields:
+        task.waits = model.one_line(fields["waits"], "waits")
     if "commit" in fields:
         task.commit = model.one_line(fields["commit"])
 
 
 REPLACED_CHARS = 60
-REPLACED_FIELDS = ("title", "parent", "value", "effort", "roi_reason", "commit")
+REPLACED_FIELDS = ("title", "parent", "value", "effort", "roi_reason", "commit", "waits")
 
 
 def _replaced(old: Task, task: Task, fields: dict) -> list[str]:
@@ -312,6 +314,8 @@ def update_task(project: store.Project, task_id: str, *, rev: str | None = None,
                 warnings.append(f"still blocked by {', '.join(graph.blockers(task))}")
             if status == "done" and graph.has_open_children(task):
                 warnings.append("has unfinished child tasks")
+        if fields.get("status") == "done" and task.waits and "waits" not in fields:
+            warnings.append(f"still waits: {query.clip(task.waits, REPLACED_CHARS)}")
 
         if claim:
             if task.status != "in_progress":

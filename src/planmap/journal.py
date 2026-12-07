@@ -27,7 +27,7 @@ TIME_FORMAT = "%Y-%m-%dT%H:%M:%S.%fZ"
 _TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{6}Z")
 _STAMP = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.([0-9]{1,6}))?Z")
 _FILE = re.compile(r"(?:19|20|21)[0-9]{2}-(?:0[1-9]|1[0-2])\.log")
-TASK_FIELDS = ("title", "status", "parent", "value", "effort", "roi_reason", "commit", "basis", "closed")
+TASK_FIELDS = ("title", "status", "parent", "value", "effort", "roi_reason", "waits", "commit", "basis", "closed")
 
 
 def now() -> dt.datetime:

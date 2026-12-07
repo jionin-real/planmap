@@ -116,6 +116,7 @@ def _add_tool_commands(commands) -> None:
         parser.add_argument("--value", type=_integer, help="user or app benefit, 1-5")
         parser.add_argument("--effort", help="S, M or L")
         parser.add_argument("--roi-reason", help="one line")
+        parser.add_argument("--waits", help="event or decision it waits for; not ready while set")
         parser.add_argument("--force", action="store_true")
 
     def checks(parser, key: str):
@@ -123,7 +124,7 @@ def _add_tool_commands(commands) -> None:
                             help="to verify after deploy; DUE is YYYY-MM-DD, EXPECT may be \"\"; repeatable")
 
     nxt = command("next", "what to do now")
-    nxt.add_argument("--section", help="checks, in_progress or ready")
+    nxt.add_argument("--section", help="checks, in_progress, waiting or ready")
     paging(nxt)
 
     search = command("search", "find tasks and decisions")
@@ -163,7 +164,7 @@ def _add_tool_commands(commands) -> None:
     update.add_argument("--confirm", action="store_true", help="clear 'assumed'")
 
     overview = command("overview", "counts, in progress, open, done, deferred, rejected, decisions; --section changes: the journal")
-    overview.add_argument("--section", help="open, done, deferred, rejected, decisions, failed_checks, changes or progress")
+    overview.add_argument("--section", help="waiting, open, done, deferred, rejected, decisions, failed_checks, changes or progress")
     overview.add_argument("--since", help="with changes: YYYY-MM-DD or a time from the journal")
     paging(overview)
 

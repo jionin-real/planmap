@@ -15,7 +15,7 @@ DEFAULT_LIMIT = 10
 MAX_LIMIT = 50
 TITLE_CHARS = 70
 NOTE_CHARS = 40
-HEAD_QUOTA = 3  # due checks and work in progress on the first page of `next`
+HEAD_QUOTA = 3  # due checks, work in progress and waiting tasks on the first page of `next`
 BODY_CHARS = 8000
 HOLDER_HEAD, HOLDER_TAIL = 8, 5  # a long holder keeps its random suffix
 
@@ -74,12 +74,12 @@ def _looks_like_mark(title: str) -> bool:
     return title.startswith(("(mine)", "@")) or bool(words) and words[0].casefold() == "assumed"
 
 
-def marked_title(marks: list[str], title: str) -> str:
+def marked_title(marks: list[str], title: str, size: int = TITLE_CHARS) -> str:
     """Marks take their room from the title, so a marked line is no longer than a plain one.
 
     A title that starts like a mark is shown in double quotes, so it is not taken for one.
     """
-    room = TITLE_CHARS - sum(len(mark) + 1 for mark in marks)
+    room = size - sum(len(mark) + 1 for mark in marks)
     if _looks_like_mark(title):
         return " ".join([*marks, f'"{clip(title, room - 2)}"'])
     return " ".join([*marks, clip(title, room)])
@@ -95,6 +95,14 @@ def task_line(graph: Graph, task: Task) -> str:
     if task.parent:
         parts.append(f"[{task.parent}]")
     return " ".join(parts)
+
+
+def waiting_lines(graph: Graph) -> list[str]:
+    return [
+        f"{t.id} {t.status} {marked_title(basis_mark(t) + claim_mark(graph, t), t.title, NOTE_CHARS)}"
+        f" — {clip(t.waits, NOTE_CHARS)}"
+        for t in graph.waiting()
+    ]
 
 
 def decision_line(decision: Decision) -> str:
@@ -133,7 +141,7 @@ def _first_page_quotas(sections: dict[str, list[str]], limit: int) -> dict[str, 
     """Rows per section of `next`: one each first (ready matters most), then the rest in order."""
     quotas = dict.fromkeys(sections, 0)
     room = limit
-    for name in ("ready", "checks", "in_progress"):
+    for name in ("ready", "checks", "in_progress", "waiting"):
         if sections[name] and room:
             quotas[name] = 1
             room -= 1
@@ -147,9 +155,9 @@ def _first_page_quotas(sections: dict[str, list[str]], limit: int) -> dict[str, 
 
 def render_next(snapshot: Snapshot, today: dt.date, section: str | None = None,
                 limit: int = DEFAULT_LIMIT, offset: int = 0, me: str | None = None, cli: bool = False) -> str:
-    """Due checks, work in progress and ready tasks by ROI.
+    """Due checks, work in progress, waiting tasks and ready tasks by ROI.
 
-    Without a section, checks and work in progress get a small quota, and every
+    Without a section, all but the ready tasks get a small quota, and every
     non-empty section gets a row before any gets a second one, so that a backlog
     of overdue checks can never push ready tasks out of the answer.
     """
@@ -171,8 +179,8 @@ def render_next(snapshot: Snapshot, today: dt.date, section: str | None = None,
         head = " ".join(filter(None, [task.id, rating(task)]))
         line = f"{head}{extra} {marked_title(claim_mark(graph, task), task.title)}"
         ready.append(line + (f" [{task.parent}]" if task.parent else ""))
-    sections = {"checks": checks, "in_progress": working, "ready": ready}
-    headings = {"checks": "checks due", "in_progress": "in progress", "ready": "ready"}
+    sections = {"checks": checks, "in_progress": working, "waiting": waiting_lines(graph), "ready": ready}
+    headings = {"checks": "checks due", "in_progress": "in progress", "waiting": "waiting", "ready": "ready"}
 
     out = problem_note(snapshot)
     if section:
@@ -197,9 +205,9 @@ def render_next(snapshot: Snapshot, today: dt.date, section: str | None = None,
             at = start + len(shown)
             out.append(f"(+{rest}: next {hint(cli, f'section={name} offset={at}', 'next', section=name, offset=at)})")
     if not ready:
-        waiting = sum(t.status == "approved" for t in snapshot.tasks.values())
+        approved = sum(t.status == "approved" for t in snapshot.tasks.values())
         ideas = sum(t.status == "idea" for t in snapshot.tasks.values())
-        out.append(f"no ready tasks (approved but waiting: {waiting}, ideas not approved: {ideas})")
+        out.append(f"no ready tasks (approved but waiting: {approved}, ideas not approved: {ideas})")
     return "\n".join(out)
 
 
@@ -262,7 +270,7 @@ def render_get(snapshot: Snapshot, record_id: str, body_offset: int = 0, me: str
     chunk = body[body_offset : body_offset + BODY_CHARS]
     is_task = isinstance(record, Task)
     fields = (
-        ("id", "title", "status", "parent", "depends_on", "value", "effort", "roi_reason",
+        ("id", "title", "status", "parent", "depends_on", "waits", "value", "effort", "roi_reason",
          "created", "created_by", "closed", "closed_by", "commit", "basis", "source")
         if is_task else ("id", "title", "date", "source")
     )
@@ -357,8 +365,8 @@ def render_changes(reading: journal.Reading, since: journal.Since | None, limit:
 
 OVERVIEW_CHECKS = 3  # nearest pending checks on the first page of `overview`
 OVERVIEW_BLOCKERS = 3  # tasks that hold back the most others
-OVERVIEW_SECTIONS = ("open", "done", "deferred", "rejected", "decisions", "failed_checks")  # not "changes": the journal
-OVERVIEW_HEADINGS = {"open": "open", "done": "done, latest first", "deferred": "deferred",
+OVERVIEW_SECTIONS = ("waiting", "open", "done", "deferred", "rejected", "decisions", "failed_checks")  # not "changes": the journal
+OVERVIEW_HEADINGS = {"waiting": "waiting", "open": "open", "done": "done, latest first", "deferred": "deferred",
                      "rejected": "rejected, latest first", "decisions": "decisions, latest first",
                      "failed_checks": "failed checks"}
 
@@ -368,7 +376,7 @@ def render_overview(snapshot: Snapshot, today: dt.date, section: str | None = No
     """What is done, open, parked and decided: input for designing new tasks.
 
     Without a section: the counts, work in progress, the nearest checks and the
-    biggest blockers, then each list (open, done, deferred, rejected, decisions,
+    biggest blockers, then each list (waiting, open, done, deferred, rejected, decisions,
     failed checks) cut at `limit`, with the call that shows its rest. The list of
     open tasks leaves out the tasks in progress, which are shown above it.
     """
@@ -388,6 +396,7 @@ def render_overview(snapshot: Snapshot, today: dt.date, section: str | None = No
 
     failed = sorted(f"{t.id} #{n} {c.due} failed: {clip(c.do, NOTE_CHARS)}" for t, n, c in checks_with("failed"))
     sections = {
+        "waiting": waiting_lines(graph),
         "open": [task_line(graph, t) for t in sorted(by(*OPEN_STATUSES), key=graph.priority)
                  if t.status != "in_progress"],
         "done": [

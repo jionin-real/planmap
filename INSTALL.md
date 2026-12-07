@@ -119,6 +119,7 @@ Add this block to the project's own `AGENTS.md` (Codex) or `CLAUDE.md` (Claude C
 - Add new ideas with status `idea`. Move to `approved` only on the user's decision.
 - When you take a task, `update status=in_progress`. A warning "already in_progress" means another chat may be doing it: ask the user.
 - When finished, `update status=done` with `commit`. If the result must be verified after deploy, use `add_checks` with a date.
+- What waits for an event or a decision with no date: `update waits="after the deploy"`. Once it has happened, `update waits=""` and, for a check, `add_checks` with a date. If it happens at once, add the dated check and skip `waits`.
 - When you perform a check from `next`, `update check={"n": 1, "status": "passed"}` (or `failed`).
 - For an important decision, `add kind=decision` and give the reason in `description`.
 - Never delete tasks: unneeded ones get status `rejected`.
@@ -138,6 +139,7 @@ Without MCP, use this block instead. Replace `<name>` with a stable name for the
 - Add new ideas with status `idea` (the default). Move to `approved` only on the user's decision.
 - Taking a task: `planmap update ID --status in_progress`. A warning "already in_progress" means another chat may be doing it: ask the user. `--force` only with the user's consent.
 - Finished: `planmap update ID --status done --commit HASH`. If the result must be verified after deploy: `--add-checks YYYY-MM-DD "what to do" "what is expected"`.
+- What waits for an event or a decision with no date: `planmap update ID --waits "after the deploy"`. Once it has happened, `planmap update ID --waits ""` and, for a check, `--add-checks` with a date. If it happens at once, add the dated check and skip `--waits`.
 - When you perform a check from `next`: `planmap update ID --check 1 passed` (or `failed`).
 - For an important decision: `planmap add "what was decided" --kind decision --description "why"`.
 - Pass long text through stdin: `--description -` or `--append -`.
