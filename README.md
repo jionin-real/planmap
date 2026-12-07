@@ -471,7 +471,7 @@ Without `source:`, tasks described in running text and without ids cannot be che
 
 An example request to a model:
 
-> Convert the plan from `docs/old-plan.md` into the planmap intermediate format (see the README) in the file `converted.md`. For every record give `source:` as `docs/old-plan.md:12-18`, and for finished work also `commit:<hash>` if the commit is known. Invent nothing and do not merge tasks. Then run `planmap import converted.md --source docs/old-plan.md` and go through what was skipped. Do not write without my consent.
+> Convert the plan from `docs/old-plan.md` into the planmap intermediate format (see the README) in the file `converted.md`. For every record give `source:` as `docs/old-plan.md:12-18`, and for finished work also `commit:<hash>` if the commit is known. Invent nothing and do not merge different tasks; two rows that describe one task are one record with the latest status. Then run `planmap import converted.md --source docs/old-plan.md` and go through what was skipped. Do not write without my consent.
 
 ## Validation
 
