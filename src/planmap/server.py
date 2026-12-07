@@ -188,7 +188,7 @@ def call_tool(project: Project, name: str, args: dict, actor: str | None = None,
     if name == "next":
         return query.render_next(shared.load(project), ops.today(), me=actor, cli=cli, **args)
     if name == "search":
-        return query.render_search(project.load(), me=actor, cli=cli, **args)
+        return query.render_search(shared.load(project), me=actor, cli=cli, **args)
     if name == "get":
         record_id = args.pop("id")
         history = journal.read(project, record_id, last=query.HISTORY_EVENTS) if args.pop("history", False) else None
@@ -203,8 +203,8 @@ def call_tool(project: Project, name: str, args: dict, actor: str | None = None,
             raise PlanmapError(query.since_error(cli))
         if args.get("section") == "progress":
             args.pop("section")
-            return query.render_progress(project.load(), ops.today(), journal.read(project), me=actor, cli=cli, **args)
-        return query.render_overview(project.load(), ops.today(), me=actor, cli=cli, **args)
+            return query.render_progress(shared.load(project), ops.today(), journal.read(project), me=actor, cli=cli, **args)
+        return query.render_overview(shared.load(project), ops.today(), me=actor, cli=cli, **args)
     if name == "add":
         return ops.add_reply(project, actor=actor, cli=cli, **args)
     return ops.update_reply(project, args.pop("id"), actor=actor, cli=cli, **args)

@@ -31,7 +31,7 @@ def validate(project: Project) -> tuple[Snapshot, list[str], list[str]]:
         if task.closed and task.status in OPEN_STATUSES:
             warnings.append(f"{task.id}: has a closed date but status is {task.status}")
         if task.status == "done":
-            if graph.blockers(task):
+            if graph.has_blockers(task):
                 warnings.append(f"{task.id}: done, but waits for {', '.join(graph.blockers(task))}")
             if graph.has_open_children(task):
                 warnings.append(f"{task.id}: done, but has unfinished child tasks")

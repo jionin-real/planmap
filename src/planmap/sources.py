@@ -18,6 +18,7 @@ from .errors import PlanmapError
 
 GIT_SECONDS = 30
 _SPAN = re.compile(r"([0-9]+)(?:[ \t]*-[ \t]*([0-9]+))?")
+LINE_DIGITS = 9  # as many as a stored reference may have (model.SOURCE_LINES), leading zeros apart
 
 
 @dataclass(frozen=True)
@@ -51,7 +52,7 @@ def parse_ref(text: str, line: int) -> Ref:
     if model.SOURCE_COMMIT.fullmatch(text):
         return Ref(line, commit=text.partition(":")[2])
     path, colon, span = text.rpartition(":")
-    match = _SPAN.fullmatch(span.strip())
+    match = _SPAN.fullmatch(span.strip(model.SPACE_CHARS))
     if match and (path or not colon):
         if path:
             try:
@@ -61,12 +62,20 @@ def parse_ref(text: str, line: int) -> Ref:
             else:
                 path = PurePath(path).as_posix()
         if match:
-            first, last = match.group(1), match.group(2)
-            return Ref(line, path=path or None, first=int(first), last=int(last or first),
+            first, last = _line_number(match.group(1)), match.group(2)
+            return Ref(line, path=path or None, first=first, last=_line_number(last) if last else first,
                        ranged=last is not None)
     raise PlanmapError(
         f"source must be 'path:12', 'path:12-18' (relative to the project root, no '..'), "
         f"'commit:<hash>' or line numbers like 12, got {text!r}")
+
+
+def _line_number(digits: str) -> int:
+    """The number, checked for length first: int() itself fails on thousands of digits."""
+    digits = digits.lstrip("0") or "0"
+    if len(digits) > LINE_DIGITS:
+        raise PlanmapError(f"source: a line number of {len(digits)} digits, at most {LINE_DIGITS} are possible")
+    return int(digits)
 
 
 @dataclass
