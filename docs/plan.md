@@ -132,6 +132,10 @@ Commit hashes in this file are after the authorship rewrite.
 - Repeat transfer after P-25, 2026-12-07 (no code; the user said yes to the spend): one fresh `claude -p` run (`sonnet`, 44 turns, 382 s, $1.47) given only `prompts/transfer.md`, the README and the two source files in a temporary copy; the originals are unchanged by checksum; `validate` clean. Numbers are in `docs/vision.md`, Token use. Seen again: conditional checks ("after deploy X") and actions waiting for the operator have no place in the format (29 references kept in `source`, 12 records as `idea`). The copy is deleted.
 - Comparison with a plain plan file, 2026-12-07 (no code; the user said yes to the spend): 6 runs of `claude -p` (model `sonnet`, no session saved, project settings off), a real plan copy outside the repository, three questions answered by ids; the numbers are in `docs/vision.md`, Token use. Input tokens per question 604k/309k/329k against 17k/12k/35k, cost $1.09 against $0.11, turns 50 against 19. Ground truth was taken from the planmap copy and found stale for three approved tasks (the transfer kept the first status of a row), so only the cost and time results and the area question count. Found: the transfer prompt must take the latest status of a cell (P-25). The answers and the copy stay in the architect's scratch directory and are deleted; nothing of the plan content is recorded.
 
+## Later
+
+- Port to Rust, piece by piece, with the Python version as the reference (decision 43). Not before the conditions in [rust.md](rust.md).
+
 ## Parallelism
 
 - P-01 → P-02 → P-03 → P-14 went one after another: shared files.
