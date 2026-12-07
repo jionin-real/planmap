@@ -139,7 +139,7 @@ def _parse_intermediate(lines: list[str], default_status: str) -> Parsed:
                 in_header = False
                 continue
             if pair and pair.group(1) in known:
-                _intermediate_field(entry, pair.group(1), pair.group(2).strip(), number)
+                _intermediate_field(entry, pair.group(1), pair.group(2).strip(model.SPACE_CHARS), number)
                 continue
             parsed.notes.append((number, f"not a known field, kept in the description: {line.strip()}"))
             if not pair:  # ordinary text without the blank line before it
@@ -177,7 +177,7 @@ def _title(text: str) -> tuple[str | None, str | None]:
 def _intermediate_heading(match, number: int, parsed: Parsed) -> Entry | None:
     kind, rest = match.group(1).lower(), match.group(2)
     ref, bar, title = rest.partition("|")
-    ref = ref.strip()
+    ref = ref.strip(model.SPACE_CHARS)  # never drops a forbidden character: it must be refused
     title, refused = _title(title)
     if not bar or not ref or not title:
         parsed.unrecognized.append((number, f"{match.group(0)}   <- expected '## {kind}: ID | Title'"))
@@ -201,28 +201,29 @@ def _intermediate_heading(match, number: int, parsed: Parsed) -> Entry | None:
 
 def _source_items(value: str) -> list[str]:
     """The items of a `source:` line: separated by commas; an item in double quotes is taken whole."""
+    spaces = model.SPACE_CHARS
     items, rest = [], value
-    while rest.strip():
-        rest = rest.lstrip()
+    while rest.strip(spaces):
+        rest = rest.lstrip(spaces)
         if rest.startswith('"'):
             end = rest.find('"', 1)
             if end < 0:
                 raise PlanmapError("source: a double quote is never closed")
-            after = rest[end + 1:].lstrip()
+            after = rest[end + 1:].lstrip(spaces)
             if after and not after.startswith(","):
                 raise PlanmapError("source: a quoted item must be followed by a comma or the end of the line")
-            items.append(rest[1:end].strip())
+            items.append(rest[1:end].strip(spaces))
             rest = after[1:]
         else:
             head, _, rest = rest.partition(",")
-            if head.strip():
-                items.append(head.strip())
+            if head.strip(spaces):
+                items.append(head.strip(spaces))
     return items
 
 
 def _intermediate_field(entry: Entry, name: str, value: str, number: int) -> None:
     if name == "check":
-        parts = [part.strip() for part in value.split("|")]
+        parts = [part.strip(model.SPACE_CHARS) for part in value.split("|")]
         if len(parts) < 2 or len(parts) > 4:
             entry.errors.append(f"line {number}: check must be 'date | do | expect | status'")
             return
@@ -505,13 +506,13 @@ def _build_record(entry: Entry, resolved: dict[str, str], snapshot) -> None:
             return None
 
     def reference(text: str, role: str):
-        key = text.strip().strip("*`").casefold()
+        key = text.strip(model.SPACE_CHARS).strip("*`").casefold()
         if key in resolved:
             return resolved[key]
         existing = snapshot.task(key)
         if existing:
             return existing.id
-        entry.errors.append(f"{role}: unknown task {text.strip()}")
+        entry.errors.append(f"{role}: unknown task {text.strip(model.SPACE_CHARS)}")
         return None
 
     body = attempt(lambda: model.clean_body("\n".join(entry.body))) or ""
@@ -524,13 +525,13 @@ def _build_record(entry: Entry, resolved: dict[str, str], snapshot) -> None:
         return
 
     task = Task(id=fields["_id"], title=entry.title, body=body)
-    word = fields["status"].strip().strip("*`").casefold()
+    word = fields["status"].strip(model.SPACE_CHARS).strip("*`").casefold()
     status = STATUS_WORDS.get(word)
     if status is None:
         entry.errors.append(f"unknown status {fields['status']!r}; use {', '.join(STATUSES)}")
     task.status = status or "idea"
     if "value" in fields:
-        task.value = attempt(lambda: model.check_value(fields["value"]))
+        task.value = attempt(lambda: model.check_value(model.one_line(fields["value"], "value")))
     if "effort" in fields:
         task.effort = attempt(
             lambda: model.check_choice(fields["effort"].upper(), tuple(EFFORTS), "effort"))
@@ -546,7 +547,7 @@ def _build_record(entry: Entry, resolved: dict[str, str], snapshot) -> None:
         task.parent = reference(fields["parent"], "parent")
     elif entry.parent_entry is not None:
         task.parent = entry.parent_entry.fields["_id"]
-    names = [n for n in re.split(r"[,;]", fields.get("depends_on", "")) if n.strip()]
+    names = [n for n in re.split(r"[,;]", fields.get("depends_on", "")) if n.strip(model.SPACE_CHARS)]
     deps = [reference(name, "depends_on") for name in names]
     task.depends_on = list(dict.fromkeys(d for d in deps if d))
     for number, (due, do, expect, state) in entry.checks:

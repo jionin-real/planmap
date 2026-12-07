@@ -22,7 +22,10 @@ ACTOR_PUNCTUATION = "._-@#+"
 
 ID_PATTERN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,62}[A-Za-z0-9_])?\Z")  # not $: it lets "\n" follow
 # Whitespace (category Zs, tab, line breaks) of a single-line field becomes one space.
-_SPACES = re.compile("[\t\n\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+")
+# Not str.strip() with no argument: that also drops U+000B, U+000C, U+001C-U+001F and U+0085.
+SPACE_CHARS = ("\t\n\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a"
+               "\u2028\u2029\u202f\u205f\u3000")
+_SPACES = re.compile(f"[{SPACE_CHARS}]+")
 # Controls (C0, DEL, C1), text direction controls and lone surrogates are refused, never dropped.
 _REFUSED = "\x7f-\x9f\u202a-\u202e\u2066-\u2069\ud800-\udfff"
 _REFUSED_LINE = re.compile(f"[\x00-\x1f{_REFUSED}]")

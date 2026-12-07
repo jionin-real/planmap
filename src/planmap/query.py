@@ -18,6 +18,7 @@ NOTE_CHARS = 40
 HEAD_QUOTA = 3  # due checks, work in progress and waiting tasks on the first page of `next`
 BODY_CHARS = 8000
 HOLDER_HEAD, HOLDER_TAIL = 8, 5  # a long holder keeps its random suffix
+ELSEWHERE = "(elsewhere)"
 
 
 def hint(cli: bool, mcp: str, tool: str, **keys) -> str:
@@ -69,9 +70,14 @@ def basis_mark(task: Task) -> list[str]:
     return [task.basis] if task.basis else []
 
 
+def away_mark(graph: Graph, task: Task) -> list[str]:
+    """'(elsewhere)': another working copy holds or has closed the task; `get` says which."""
+    return [ELSEWHERE] if graph.elsewhere(task) else []
+
+
 def _looks_like_mark(title: str) -> bool:
     words = title.split(None, 1)
-    return title.startswith(("(mine)", "@")) or bool(words) and words[0].casefold() == "assumed"
+    return title.startswith(("(mine)", "@", ELSEWHERE)) or bool(words) and words[0].casefold() == "assumed"
 
 
 def marked_title(marks: list[str], title: str, size: int = TITLE_CHARS) -> str:
@@ -88,20 +94,21 @@ def marked_title(marks: list[str], title: str, size: int = TITLE_CHARS) -> str:
 def task_line(graph: Graph, task: Task) -> str:
     parts = [task.id, task.status, *filter(None, [rating(task)])]
     if graph.is_blocked(task):
-        blockers = graph.blockers(task)
-        more = f",+{len(blockers) - 2}" if len(blockers) > 2 else ""
-        parts.append(f"blocked({','.join(blockers[:2])}{more})")
-    parts.append(marked_title(basis_mark(task) + claim_mark(graph, task), task.title))
+        count, first = graph.blocker_summary(task)
+        more = f",+{count - len(first)}" if count > len(first) else ""
+        parts.append(f"blocked({','.join(first)}{more})")
+    parts.append(marked_title(basis_mark(task) + claim_mark(graph, task) + away_mark(graph, task), task.title))
     if task.parent:
         parts.append(f"[{task.parent}]")
     return " ".join(parts)
 
 
-def waiting_lines(graph: Graph) -> list[str]:
+def waiting_lines(graph: Graph, tasks: list[Task]) -> list[str]:
     return [
-        f"{t.id} {t.status} {marked_title(basis_mark(t) + claim_mark(graph, t), t.title, NOTE_CHARS)}"
+        f"{t.id} {t.status} "
+        f"{marked_title(basis_mark(t) + claim_mark(graph, t) + away_mark(graph, t), t.title, NOTE_CHARS)}"
         f" — {clip(t.waits, NOTE_CHARS)}"
-        for t in graph.waiting() if graph.elsewhere(t) is None
+        for t in tasks
     ]
 
 
@@ -211,7 +218,8 @@ def render_next(snapshot: Snapshot, today: dt.date, section: str | None = None,
         line = f"{head}{extra} {marked_title(claim_mark(graph, task), task.title)}"
         ready.append(line + (f" [{task.parent}]" if task.parent else ""))
     sections = {"checks": checks, "in_progress": working, "elsewhere": elsewhere_lines(graph),
-                "waiting": waiting_lines(graph), "ready": ready}
+                "waiting": waiting_lines(graph, [t for t in graph.waiting() if graph.elsewhere(t) is None]),
+                "ready": ready}
     headings = {"checks": "checks due", "in_progress": "in progress", "elsewhere": "elsewhere",
                 "waiting": "waiting", "ready": "ready"}
 
@@ -248,7 +256,7 @@ def _search_score(record, words: list[str], query: str) -> int | None:
     title = similar.normalize(record.title)
     haystack = f"{similar.normalize(record.id)} {title} {similar.normalize(record.body)}"
     if isinstance(record, Task):
-        haystack += " " + similar.normalize(record.roi_reason or "")
+        haystack += " " + similar.normalize(f"{record.roi_reason or ''} {record.waits or ''}")
     if record.id.casefold() == query.strip().casefold():
         return 0
     if not all(similar.stem(word) in haystack for word in words):
@@ -438,15 +446,16 @@ def render_overview(snapshot: Snapshot, today: dt.date, section: str | None = No
 
     failed = sorted(f"{t.id} #{n} {c.due} failed: {clip(c.do, NOTE_CHARS)}" for t, n, c in checks_with("failed"))
     sections = {
-        "waiting": waiting_lines(graph),
+        "waiting": waiting_lines(graph, graph.waiting()),
         "open": [task_line(graph, t) for t in sorted(by(*OPEN_STATUSES), key=graph.priority)
                  if t.status != "in_progress"],
         "done": [
-            f"{t.id} {t.closed or '?'} {marked_title(basis_mark(t), t.title)}"
+            f"{t.id} {t.closed or '?'} {marked_title(basis_mark(t) + away_mark(graph, t), t.title)}"
             for t in recent(by("done"))
         ],
         "deferred": [task_line(graph, t) for t in sorted(by("deferred"), key=graph.priority)],
-        "rejected": [f"{t.id} {marked_title(basis_mark(t), t.title)}" for t in recent(by("rejected"))],
+        "rejected": [f"{t.id} {marked_title(basis_mark(t) + away_mark(graph, t), t.title)}"
+                     for t in recent(by("rejected"))],
         "decisions": [
             decision_line(d)
             for d in sorted(snapshot.decisions.values(), key=lambda d: (d.date, d.id), reverse=True)
@@ -475,7 +484,8 @@ def render_overview(snapshot: Snapshot, today: dt.date, section: str | None = No
         pending_lines.append(f"{t.id} #{n} {c.due} {state}: {clip(c.do, NOTE_CHARS)}")
     holding = sorted((t for t in tasks if t.status not in ("done", "rejected") and graph.unblocks(t)),
                      key=lambda t: (-graph.unblocks(t), t.id))
-    blockers = [f"{t.id} {t.status} blocks{graph.unblocks(t)} {marked_title(basis_mark(t), t.title)}"
+    blockers = [f"{t.id} {t.status} blocks{graph.unblocks(t)} "
+                f"{marked_title(basis_mark(t) + away_mark(graph, t), t.title)}"
                 for t in holding[:OVERVIEW_BLOCKERS]]
     for title, lines, total in (("in progress", working, len(working)),
                                 ("nearest checks", pending_lines, len(pending)),
@@ -541,8 +551,7 @@ def render_progress(snapshot: Snapshot, today: dt.date, reading: journal.Reading
 
     groups: dict[str, list[Task]] = {}
     for task in counted:
-        ancestors = graph.ancestors(task)
-        top = ancestors[-1] if ancestors else task
+        top = graph.topmost(task)
         if top is task:
             if graph.children.get(task.id.casefold()):
                 continue  # a group's own task is not counted in it
@@ -592,7 +601,11 @@ def render_progress(snapshot: Snapshot, today: dt.date, reading: journal.Reading
     stuck.sort(key=lambda item: (-item[0], item[1].id.casefold()))
     if stuck:
         out.append(f"stuck, no change for over {STUCK_DAYS} days ({len(stuck)}):")
-        out.extend(f"{t.id} {age} days {clip(t.title, TITLE_CHARS)}" for age, t in stuck[:STUCK_SHOWN])
+        for age, task in stuck[:STUCK_SHOWN]:
+            marks = away_mark(graph, task)  # these lines carry no other mark
+            title = (marked_title(marks, task.title) if marks or task.title.startswith(ELSEWHERE)
+                     else clip(task.title, TITLE_CHARS))
+            out.append(f"{task.id} {age} days {title}")
 
     pending = [c for t in tasks for c in t.checks if c.status == "pending"]
     overdue = sum(c.due < today.isoformat() for c in pending)

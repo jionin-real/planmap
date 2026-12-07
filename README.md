@@ -378,6 +378,7 @@ A check needs a date. What has none, such as "check after the deploy" or "waitin
 
 - While `waits` is set the task is not ready. Its children and the tasks that depend on it are not affected by the field.
 - `next` and `overview` list such tasks apart, under `waiting`, `done` ones included; `deferred` and `rejected` ones are left out.
+- `search` looks into the text of `waits` too.
 - Only you clear it, with `waits=""`. No date, no reminder and no change of status does it: planmap never decides that the event has happened. Setting `done` on a task that still waits passes with a warning.
 
 The flow "after the deploy": set `waits`; when the event has happened, clear it and add a dated check:
@@ -405,6 +406,7 @@ If the event happens at once, no `waits` is needed: add the dated check directly
 In a git repository, an `update` that takes or releases a claim or changes a status also leaves a small record in the git directory that the working copies of a clone share (`.git/planmap/`; it is never committed or pushed). The other copies then:
 
 - do not offer that task as ready, and list it under `elsewhere` in `next` (and in `get`) with the folder of the copy, the holder and the end of the claim;
+- mark its line `(elsewhere)` in `search` and `overview`; which copy and until when is told by `next` and `get`;
 - refuse to claim it or change its status without `force` while the claim is in force, or when the task is `done`, `rejected` or `deferred` there and that is not merged yet;
 - only warn when it is `in_progress` there without a claim in force.
 
@@ -469,6 +471,7 @@ Why it was decided so.
 
 - Heading: `## task: ID | Title`. Instead of an ID you can write `new` (an id will be created) or `@name`, a temporary label for referring to the task from the same file.
 - All fields are optional (for a decision, `date` and the description are required). `check` can be repeated: `due | action | expected result | status`. `waits` (tasks only) is one line, given once.
+- Spaces around a value are trimmed. A control character anywhere in a one-line value, at its end too, is an error of that record.
 - `source` says where the record comes from, see below; items are separated by commas, and a path that contains a comma is written in double quotes: `source: "docs/a,b.md:3", other.py:4`.
 
 ### Sources
@@ -482,6 +485,8 @@ planmap import converted.md --source docs/old-plan.md --source TODO.md
 - `path:12` or `path:12-18`: lines of a file. The path is written from the project root, with `/`, without `..`; an absolute path is a record error;
 - `commit:<hash>`: a commit (4 hexadecimal characters or more);
 - `12, 15-18`: bare line numbers, only if there is exactly one `--source`, otherwise it is a record error.
+
+A line number of more than 9 digits (leading zeros apart) is a record error.
 
 What counts as verified:
 
@@ -553,6 +558,12 @@ Installation into a clean environment and a run of the installed program (`pip` 
 
 ```bash
 python3 tools/smoke.py
+```
+
+Time of the commands on 10 000 invented tasks of five shapes (flat, a dependency chain, deep nesting, all depending on one, all children of one); it takes some minutes and is not part of CI:
+
+```bash
+python3 tools/scale.py
 ```
 
 All data in the tests is invented. Do not add real plans to the repository; the `private/` folder is excluded from git. The repository is licensed under the MIT license, see [LICENSE](LICENSE).
