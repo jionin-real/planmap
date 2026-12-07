@@ -25,11 +25,11 @@ Python 3.14, invented plans, median of 7 command-line runs:
 | 2000 | 170–190 ms |
 | 10 000 | 650–740 ms; `update` 1.2 s (one run) |
 
+Of each time, about 50 ms is the start of the program (`planmap --version`), which a running
+MCP server does not pay again.
+
 At 10 000 tasks, reading the files takes about 30 ms (warm cache); nearly all the rest is
 parsing them. Not measured: a cold disk, Windows with an antivirus.
-
-Of that, about 50 ms is the start of the program (`planmap --version`), which a running
-MCP server does not pay again.
 
 Stability does not come with the language, and Rust's ownership rules protect threads of one
 process, not separate agent processes that share files. The serious findings so far (lost characters,
