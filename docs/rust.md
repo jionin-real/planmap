@@ -4,6 +4,12 @@ Decided by the user on 2026-12-07 (decision 43): when planmap has a finished, ch
 form, it is ported to Rust, piece by piece, with the Python version as the reference.
 Nothing is ported now.
 
+## What the user requires of it
+
+- A standalone program, as simple as possible to install and use, in any project, by anyone.
+- Several agents working in parallel do not get in each other's way.
+- Plans of 10 000 tasks and more.
+
 ## What it is for
 
 - Installation: one program per OS, with no Python and no uv.
@@ -17,11 +23,16 @@ Python 3.14, invented plans, median of 7 command-line runs:
 | 200 | about 65 ms |
 | 500 | about 85 ms |
 | 2000 | 170–190 ms |
+| 10 000 | 650–740 ms; `update` 1.2 s (one run) |
+
+At 10 000 tasks, reading the files takes about 30 ms (warm cache); nearly all the rest is
+parsing them. Not measured: a cold disk, Windows with an antivirus.
 
 Of that, about 50 ms is the start of the program (`planmap --version`), which a running
 MCP server does not pay again.
 
-Stability does not come with the language. The serious findings so far (lost characters,
+Stability does not come with the language, and Rust's ownership rules protect threads of one
+process, not separate agent processes that share files. The serious findings so far (lost characters,
 forged lines in answers, claims after a crash, stale statuses after a transfer) are
 mistakes of behaviour, and a rewrite can bring them back. The tests are what protects.
 
@@ -31,8 +42,9 @@ Proposed by the architect, the user may change it. All of:
 
 - planmap has been used on a real project for some weeks without a change of format
   or of the six tools;
-- no open remark about wrong or lost data;
-- it is decided whether the UI (U-01..U-03) is built before the port or after it.
+- no open remark about wrong or lost data.
+
+The UI (U-01..U-03) comes after the port (decision 44).
 
 ## How
 

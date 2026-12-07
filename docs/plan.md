@@ -135,11 +135,12 @@ Commit hashes in this file are after the authorship rewrite.
 ## Later
 
 - Port to Rust, piece by piece, with the Python version as the reference (decision 43). Not before the conditions in [rust.md](rust.md).
+- The UI (U-01..U-03) is the last stage, after the port (decision 44).
 
 ## Parallelism
 
 - P-01 → P-02 → P-03 → P-14 went one after another: shared files.
-- In parallel after P-14: P-04 with P-05; P-07 with P-04, P-05, P-06. After that everything is sequential up to P-22. P-13 and P-23 are accepted; v0.1.0 is published, then P-24 to P-27 and v0.2.0. Next: use on a real project; U-01 and the remaining remarks after that.
+- In parallel after P-14: P-04 with P-05; P-07 with P-04, P-05, P-06. After that everything is sequential up to P-22. P-13 and P-23 are accepted; v0.1.0 is published, then P-24 to P-27 and v0.2.0. Next: use on a real project and the remaining remarks.
 
 ## Out of scope for v0.1.0
 
