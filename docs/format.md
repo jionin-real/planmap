@@ -183,8 +183,8 @@ the writer lock, are not part of the task file and do not change its `rev`. Befo
 writing one, planmap adds the line `claims/` to `.planmap/.gitignore` if it is
 missing, keeping the rest. If a claim cannot be written, `add` or `update` is
 refused and no task file is written; if the task cannot be written, the claim stays
-as it was. They hold within one working copy only: other branches,
-worktrees and machines do not see them. `import` takes none.
+as it was. These files are seen by their own working copy only; what the working
+copies of a clone share is below. `import` takes none.
 
 - `add` or `update` with `status=in_progress` takes the claim for 240 minutes;
   repeating it extends the holder's own claim, never shortening it.
@@ -199,6 +199,49 @@ worktrees and machines do not see them. `import` takes none.
 - Lists show `(mine)` or `@holder`, a long name cut to 8 characters, `…` and the
   last 5; `get` shows the full name and the expiry. Marks take their room from the
   title, so a marked line is no longer than a plain one.
+
+## Records shared by working copies
+
+In a git repository the working copies of one clone also read and write
+`<git common dir>/planmap/<key>/claims/<id>`, outside every working copy and never
+committed. `<key>` is the first 16 hex digits of the SHA-256 of the project folder's
+path inside the working tree (`/` separators, `.` for the root). Writers take
+`<key>/.lock`, always after the lock of their own project. No link is followed
+below the common directory.
+
+The common directory is found by reading files only: the nearest `.git` at or above
+the project root. A real folder is the common directory itself. A file is accepted
+only for a linked worktree: its `gitdir:` folder lies in `<common>/worktrees/`,
+points back at that file and names the common directory in `commondir`. Anything
+else (a submodule's main checkout, `--separate-git-dir`, links, damage, a working
+tree at the home directory or above) has no shared records.
+
+A record is six lines:
+
+    tree: worktrees/shop-fix
+    copy: /home/dev/shop-fix
+    state: in_progress
+    holder: agent-a
+    expires: 2026-12-07T17:44:01Z
+    updated: 2026-12-07T13:44:01Z
+
+`tree` says which working copy wrote it: `main` or `worktrees/<name>`; renaming or
+moving a folder does not change it. `copy` is the path at that time, only shown.
+`state` is `in_progress`, `done`, `rejected` or `deferred`; `holder` and `expires`
+may be empty; `expires` is set only for a claim of a task in progress.
+
+- Written by an `update` that takes or releases a claim or changes a status; a
+  return to `idea` or `approved` removes the record. `add` and `import` write none.
+- A copy reads the records of other copies. One counts if the task exists here, it
+  was updated at most 14 days ago, and either its claim is in force, or the task is
+  not `done` or `rejected` here and the record is not `deferred` on a task that is
+  `deferred` here.
+- A task with a counting record is not ready; `next` lists it under `elsewhere` and
+  `get` names the copy. A claim in force, or a state `done`, `rejected` or
+  `deferred`, refuses a change of status and `claim` without `force`; `in_progress`
+  without a claim in force only warns. `search` and `overview` do not look at them.
+- If the records cannot be read, locked or written, the change of the plan is made
+  anyway with a warning. `doctor` and `validate` do not read them.
 
 ## Revision
 

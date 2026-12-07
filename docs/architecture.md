@@ -9,7 +9,8 @@
 | `model.py` | Task, Decision, Check, Claim; field and actor-name validation; file mapping |
 | `frontmatter.py` | the YAML subset: parse and encode |
 | `store.py` | find and create the project, which folder may be one, one project per server process, format marker, read and write files and claims, lock, ids |
-| `graph.py` | blockers, readiness (including assumed and others' claims), cycles, ordering, due checks |
+| `shared.py` | records that the working copies of one clone share: find the git common directory by reading files, read and write them, which of them count |
+| `graph.py` | blockers, readiness (including assumed, others' claims and other working copies), cycles, ordering, due checks |
 | `ops.py` | changes: add task, add decision, update; actor and claim rules; replies to a change |
 | `query.py` | all text answers of the tools, paging; `overview` sections `changes` and `progress` take the journal from the caller |
 | `similar.py` | similar-title detection (used by ops, query, importer) |
@@ -31,6 +32,7 @@
                       so arguments, checks and answers are the same
                       ops  ->  query, only to word the reply to a change
                       graph, similar, model are shared
+    shared  ->  <git common dir>/planmap/   (next, get, update)
 
 Hints in answers (paging footers, `force`, `since`) are worded once, in `query.py`: `server.call_tool(..., cli=True)`, passed only by `cli.py`, turns them into `planmap` commands; MCP words are unchanged.
 
@@ -51,7 +53,8 @@ Russian words remain only as recognized input (importer, similar).
 - After a rename or link the folder is `fsync`ed on POSIX (`osfiles.sync_directory`); Windows has no such call.
 - `import` asks git before it takes the project lock and plans again under the lock from the answers it has: no external program runs while the lock is held.
 - Claims are local state: ignored by git, never part of a task file. A claim is in force only while its task is `in_progress` (`Graph`), so a claim left by a killed process on another task holds nothing.
-- Readiness is decided in one place (`Graph.is_ready`): `approved`, not `assumed`, no `waits`, no foreign claim, no blockers, no open children, not parked by a parent.
+- Readiness is decided in one place (`Graph.is_ready`): `approved`, not `assumed`, no `waits`, no foreign claim, no counting record of another working copy, no blockers, no open children, not parked by a parent.
+- The shared record is written after the claim and the task file, under the project lock and then the shared one; a failure to share is a warning, never an undone change.
 - Cycle model: each task has a start and an end event; children inherit the
   parent's dependencies; a parent ends after its children.
 
@@ -62,6 +65,9 @@ Russian words remain only as recognized input (importer, similar).
   `--source`), never a path only mentioned in them. It looks commits up with the
   local `git rev-parse`: no shell, no `GIT_*` from the environment, no network, and
   git only from absolute folders of `PATH`. Wrong input is found before any write.
+- `shared.py` is the one place that writes outside `.planmap/`: into `planmap/` of the
+  git common directory of the project's own repository. A `.git` file is accepted only
+  when that directory points back at it, so a planted file cannot aim writes elsewhere.
 - `doctor` reads the project and `.mcp.json` and `.codex/config.toml` in its root,
   without following links and up to 1 MB. It starts no program, not even one named
   in those files, and reads no user-level client settings.
@@ -103,7 +109,8 @@ Russian words remain only as recognized input (importer, similar).
 - With `--root`, the plan is served only to a process working at or below that
   project's root.
 - A damaged or newer `.planmap/` still counts as a project, so a call can explain.
-- Nothing is written outside `.planmap/`: no project list, cache or settings.
+- Nothing is written outside `.planmap/` except the shared records of a clone's working
+  copies in its git directory: no project list, cache or settings.
 - Not covered: an agent with file or shell access under the same OS user.
 
 ## Testing

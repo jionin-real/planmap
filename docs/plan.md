@@ -6,9 +6,9 @@ Only the architect chat changes this file.
 ## Reminders
 
 - The authorship of all commits was rewritten to the GitHub noreply address before the first push (2026-12-06). New commits use the same one: it is set in this repository's settings. In a new clone it has to be set again.
-- The GitHub repository was created on 2026-12-06 with the user's consent, private. Only the user makes it public.
+- The GitHub repository was created on 2026-12-06 with the user's consent and is public since 2026-12-07: whatever is pushed is published.
 - The copyright holder in `LICENSE` is "planmap contributors" (decision 38). `docs/` is written in English (P-22).
-- CI runs on every push, and the repository is private (about 35 billed minutes per run). A push of documents only should carry `[skip ci]` in the message of the last commit.
+- CI runs on every push. A push of documents only should carry `[skip ci]` in the message of the last commit.
 - Token use is not limited by a number (decision 33): the measure is that default answers are noticeably cheaper than reading the whole plan. The data the agent needs for its work matters more than saving.
 
 ## Done before the queue was introduced
@@ -62,7 +62,7 @@ Commit hashes in this file are after the authorship rewrite.
 | P-25 | `prompts/transfer.md`: a status cell with several dated statuses gives the latest; two rows of one task are one record; the script lists doubtful statuses and ids from two rows (found by the plain-file comparison) | 4/S = 4 | P-24 | accepted | `9d074f4`, merge `b339c60` |
 | P-26 | task field `waits`: for what has no date, such as "after deploy" or "waiting for a decision" (decision 42); then release v0.2.0 | 4/M = 2 | P-24, P-25 | accepted | `740d890`, merge `a101c2e` |
 | P-27 | before v0.2.0: `update status=done check=…` works; a bad character in an imported field fails its record only; version 0.2.0 and the tag in `INSTALL.md` and `README.md` | 5/S = 5 | P-26 | accepted | `2532aea`, merge `812b4d9` |
-| P-28 | working copies of one clone see each other's claims and finished tasks (decision 45); two rules for agents: no second task list, say when planmap is unavailable | 5/M = 2.5 | P-27 | waiting | |
+| P-28 | working copies of one clone see each other's claims and finished tasks (decision 45); two rules for agents: no second task list, say when planmap is unavailable | 5/M = 2.5 | P-27 | accepted | `b6bb1db`, `0238dbb`, `d298c63`, `4a87d11`, merge `2408929` |
 | U-01 | a mock-up of the local UI for approval | 3/S = 3 | P-23 | waiting | |
 | U-02 | a local server and viewing | 3/M = 1.5 | U-01 | waiting | |
 | U-03 | adding and editing | 4/M = 2 | U-02 | waiting | |
@@ -75,6 +75,8 @@ Commit hashes in this file are after the authorship rewrite.
 | a `source:` line number of more than 4300 digits raises an unhandled `ValueError` | P-27 report, not reproduced by the architect | after v0.2.0 |
 | `add` and `update` say "text contains …" without naming the field | P-27 report | after v0.2.0 |
 | `search` does not look into `waits` | P-26 report | after v0.2.0 |
+| `search` and `overview` show a task held or closed in another working copy as an ordinary one; only `next` and `get` say so | P-28 acceptance | after P-28 |
+| the shared record is written after the local change: a process killed between the two leaves the other copies unaware | P-28 report | as is |
 | on Windows, reparse points inside `.planmap/` are rejected: a plan in a cloud-synced folder may not be readable | P-05 report | P-08 |
 | installation through uv on Windows and macOS is now checked in CI from the checkout (P-13); the PowerShell and `cmd` commands from the README have not been checked | P-05 report | after v0.1.0 |
 | after `init` or the appearance of a nested `.planmap`, the client may need a restart: describe it | P-14 report | P-08 (`INSTALL.md`) |
@@ -132,6 +134,8 @@ Commit hashes in this file are after the authorship rewrite.
 - Release v0.2.0, 2026-12-07 (the user's yes): CI run 47789490798 on `36d3935` green in 8 jobs; annotated tag `v0.2.0` on that commit and the GitHub release pushed. Without authorization, in temporary directories: clone of the public address, install at `v0.1.0`, update by the README steps to `v0.2.0` (`--version` 0.2.0), `init`, `waits` and `next` work, `doctor` 8 ok, 1 warn (temporary bin not on PATH), 0 fail.
 - Repeat transfer after P-25, 2026-12-07 (no code; the user said yes to the spend): one fresh `claude -p` run (`sonnet`, 44 turns, 382 s, $1.47) given only `prompts/transfer.md`, the README and the two source files in a temporary copy; the originals are unchanged by checksum; `validate` clean. Numbers are in `docs/vision.md`, Token use. Seen again: conditional checks ("after deploy X") and actions waiting for the operator have no place in the format (29 references kept in `source`, 12 records as `idea`). The copy is deleted.
 - Comparison with a plain plan file, 2026-12-07 (no code; the user said yes to the spend): 6 runs of `claude -p` (model `sonnet`, no session saved, project settings off), a real plan copy outside the repository, three questions answered by ids; the numbers are in `docs/vision.md`, Token use. Input tokens per question 604k/309k/329k against 17k/12k/35k, cost $1.09 against $0.11, turns 50 against 19. Ground truth was taken from the planmap copy and found stale for three approved tasks (the transfer kept the first status of a row), so only the cost and time results and the area question count. Found: the transfer prompt must take the latest status of a cell (P-25). The answers and the copy stay in the architect's scratch directory and are deleted; nothing of the plan content is recorded.
+- P-28, 2026-12-07: the first submission (`d298c63`) was returned for two faults that came from the task's own wording: a copy was recognised by its path, so a renamed folder was refused its own claim, and another copy's claim in force was ignored for a task already `done` here. After `4a87d11`: CI run 47843910667 green in 8 jobs with no failed step; 450 tests after the merge; budget exit 0, descriptions 4918 characters (+12). Independently on invented data: 200 rounds of three copies claiming one task at once, always one winner; a renamed repository, a moved worktree and a copied folder keep their own claims; both faults gone; a planted `.git` file creates nothing in a foreign repository; outside git the answers and files of a 14-call scenario are identical to the previous `master`. Accepted as is: a due check of a task held elsewhere is still listed under `checks due`; refusals show the full path of the other copy. Not checked: a live client, a real read-only sandbox, a submodule.
+
 
 ## Later
 
@@ -141,7 +145,7 @@ Commit hashes in this file are after the authorship rewrite.
 ## Parallelism
 
 - P-01 → P-02 → P-03 → P-14 went one after another: shared files.
-- In parallel after P-14: P-04 with P-05; P-07 with P-04, P-05, P-06. After that everything is sequential up to P-22. P-13 and P-23 are accepted; v0.1.0 is published, then P-24 to P-27 and v0.2.0. Next: use on a real project and the remaining remarks.
+- In parallel after P-14: P-04 with P-05; P-07 with P-04, P-05, P-06. After that everything is sequential up to P-22. P-13 and P-23 are accepted; v0.1.0 is published, then P-24 to P-27 and v0.2.0, then P-28 (not in a release yet). Next: use on a real project and the remaining remarks.
 
 ## Out of scope for v0.1.0
 

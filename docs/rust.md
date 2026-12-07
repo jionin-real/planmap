@@ -55,8 +55,8 @@ The UI (U-01..U-03) comes after the port (decision 44).
    checked by the reference set. No mixed program (Rust called from Python): it needs
    third-party libraries and a build for every OS.
 3. Users stay on Python until the Rust program passes the whole set, then switch at once.
-4. While both can run on one project, their locks and claims must work together; this is
-   tested, not assumed.
+4. While both can run on one project, their locks, claims and the shared records of the
+   git directory must work together; this is tested, not assumed.
 5. The Rust standard library has no JSON, which MCP needs: a third-party library or our
    own parser is the user's decision at that time (rule on dependencies).
 
