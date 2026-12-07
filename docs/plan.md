@@ -64,6 +64,7 @@ Commit hashes in this file are after the authorship rewrite.
 | P-27 | before v0.2.0: `update status=done check=…` works; a bad character in an imported field fails its record only; version 0.2.0 and the tag in `INSTALL.md` and `README.md` | 5/S = 5 | P-26 | accepted | `2532aea`, merge `812b4d9` |
 | P-28 | working copies of one clone see each other's claims and finished tasks (decision 45); two rules for agents: no second task list, say when planmap is unavailable | 5/M = 2.5 | P-27 | accepted | `b6bb1db`, `0238dbb`, `d298c63`, `4a87d11`, merge `2408929` |
 | P-29 | release v0.3.0: version 0.3.0 and the tag in `INSTALL.md` and `README.md` (the user's yes, 2026-12-07) | 5/S = 5 | P-28 | accepted | `c9f7e13`, merge `66b002e` |
+| P-30 | 10 000 tasks: no command grows faster than the plan on long dependency chains and deep nesting, a repeatable measurement; `search` and `overview` mark tasks of other working copies; `search` looks into `waits`; two `import` faults | 4/M = 2 | P-29 | waiting | |
 | U-01 | a mock-up of the local UI for approval | 3/S = 3 | P-23 | waiting | |
 | U-02 | a local server and viewing | 3/M = 1.5 | U-01 | waiting | |
 | U-03 | adding and editing | 4/M = 2 | U-02 | waiting | |
@@ -72,11 +73,10 @@ Commit hashes in this file are after the authorship rewrite.
 
 | Remark | From | To |
 |---|---|---|
-| import drops some control characters at the end of a field value (`U+001F`) instead of refusing the record | P-27 report, not reproduced by the architect | after v0.2.0 |
-| a `source:` line number of more than 4300 digits raises an unhandled `ValueError` | P-27 report, not reproduced by the architect | after v0.2.0 |
-| `add` and `update` say "text contains …" without naming the field | P-27 report | after v0.2.0 |
-| `search` does not look into `waits` | P-26 report | after v0.2.0 |
-| `search` and `overview` show a task held or closed in another working copy as an ordinary one; only `next` and `get` say so | P-28 acceptance | after P-28 |
+| import drops some control characters at the end of a field value (`U+001F`) instead of refusing the record | P-27 report, reproduced 2026-12-07 | P-30 |
+| a `source:` line number of more than 4300 digits raises an unhandled `ValueError` | P-27 report, reproduced 2026-12-07 | P-30 |
+| `search` does not look into `waits` | P-26 report | P-30 |
+| `search` and `overview` show a task held or closed in another working copy as an ordinary one; only `next` and `get` say so | P-28 acceptance | P-30 |
 | the shared record is written after the local change: a process killed between the two leaves the other copies unaware | P-28 report | as is |
 | on Windows, reparse points inside `.planmap/` are rejected: a plan in a cloud-synced folder may not be readable | P-05 report | P-08 |
 | installation through uv on Windows and macOS is now checked in CI from the checkout (P-13); the PowerShell and `cmd` commands from the README have not been checked | P-05 report | after v0.1.0 |
@@ -86,7 +86,7 @@ Commit hashes in this file are after the authorship rewrite.
 | the translator wrote titles "CODE: …" and `next` repeated the id; hashes of other repositories must not be put in `source`; a decision without a date goes by `git blame`; conditional checks ("after deploy") do not fit in `check`, the due date is set when the task is closed; references by a shared word do not go in `source`; a large plan is translated by a script, not by hand | P-09 report | P-15 |
 | journal events do not contain `created`, `created_by`, `closed_by` (the actor is in `by`); journal warnings are printed in `get history` and `overview section=changes` | P-20 report | as is |
 | the task body is not checked on reading (by design); the field name in a refusal message is given only for `call_tool` | P-16 acceptance | after v0.1.0 |
-| `validate` is quadratic on a chain of 5000 dependent tasks (15 s), `overview` at nesting 5000 takes 17 s; unnoticeable on hundreds of tasks (R-19) | P-11 review | after v0.1.0 |
+| `validate` is quadratic on a chain of 5000 dependent tasks (15 s), `overview` at nesting 5000 takes 17 s; unnoticeable on hundreds of tasks (R-19); at 10 000 on 2026-12-07: `validate` 64 s on a chain, `next` 19 s and `overview` 29 s on nesting | P-11 review | P-30 |
 | `--id-pattern` with a catastrophic expression hangs `import` (R-20); the expression is set by the user | P-11 review | after v0.1.0 |
 | Windows and macOS, network file systems, power loss and a real client were not checked by the independent review; the README says so | P-11 review | after v0.1.0 |
 | merging branches with ids that differ only in case has not been checked on macOS and Windows | P-05 report, P-11 review | after v0.1.0 |
