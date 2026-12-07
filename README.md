@@ -37,7 +37,7 @@ git clone https://github.com/jionin-real/planmap planmap
 ```
 
 ```bash
-git -C planmap checkout v0.1.0
+git -C planmap checkout v0.2.0
 ```
 
 ```bash
@@ -362,7 +362,7 @@ Every change made through planmap (`add`, `update`, `import`) is also recorded a
 
 ## Waiting for something without a date
 
-A check needs a date. What has none, such as "check after the deploy" or "waiting for a decision", goes into `waits`, one optional line of a task (not of a decision).
+A check needs a date. What has none, such as "check after the deploy" or "waiting for a decision", goes into `waits`, one optional line of a task (not of a decision). planmap 0.1.0 reads such a plan but ignores `waits`.
 
 - While `waits` is set the task is not ready. Its children and the tasks that depend on it are not affected by the field.
 - `next` and `overview` list such tasks apart, under `waiting`, `done` ones included; `deferred` and `rejected` ones are left out.

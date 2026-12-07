@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "planmap"
-version = "0.1.0"
+version = "0.2.0"
 description = "MCP server that keeps a development plan in text files inside a repository"
 readme = "README.md"
 license = "MIT"

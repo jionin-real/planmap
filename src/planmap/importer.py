@@ -534,9 +534,8 @@ def _build_record(entry: Entry, resolved: dict[str, str], snapshot) -> None:
     if "effort" in fields:
         task.effort = attempt(
             lambda: model.check_choice(fields["effort"].upper(), tuple(EFFORTS), "effort"))
-    task.roi_reason = model.one_line(fields.get("roi_reason"))
-    task.commit = model.one_line(fields.get("commit"))
-    task.waits = attempt(lambda: model.one_line(fields.get("waits"), "waits"))
+    for key in ("roi_reason", "commit", "waits"):
+        setattr(task, key, attempt(lambda: model.one_line(fields.get(key), key)))
     for key in ("created", "closed"):
         if fields.get(key):
             setattr(task, key, attempt(lambda: model.check_date(fields[key], key)))
@@ -553,9 +552,9 @@ def _build_record(entry: Entry, resolved: dict[str, str], snapshot) -> None:
     for number, (due, do, expect, state) in entry.checks:
         check = attempt(lambda: Check(
             due=model.check_date(due, f"line {number}: check date"),
-            do=model.one_line(do) or _fail(f"line {number}: check needs an action"),
-            expect=model.one_line(expect),
-            status=model.check_choice(state or "pending", CHECK_STATUSES, "check status"),
+            do=model.one_line(do, f"line {number}: check do") or _fail(f"line {number}: check needs an action"),
+            expect=model.one_line(expect, f"line {number}: check expect"),
+            status=model.check_choice(state or "pending", CHECK_STATUSES, f"line {number}: check status"),
         ))
         if check:
             task.checks.append(check)
