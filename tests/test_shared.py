@@ -8,6 +8,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -355,6 +356,7 @@ class RelativePointersTest(Copies):
         """git can write both pointers as relative paths (worktree.useRelativePaths)."""
         own = self.tree_a / ".git/worktrees/copy-b"
         (own / "gitdir").write_text("../../../../copy-b/.git\n", encoding="utf-8")
+        (self.tree_b / ".git").unlink()  # hidden on Windows, which refuses to write over it
         (self.tree_b / ".git").write_text("gitdir: ../copy-a/.git/worktrees/copy-b\n", encoding="utf-8")
         self.take(self.a)
         self.assertIn("T-1", self.elsewhere(self.b))
@@ -547,6 +549,10 @@ class RaceTest(Copies):
             self.addCleanup(worker.stdout.close)
             self.addCleanup(worker.stdin.close)
 
+        watchdog = threading.Timer(120, lambda: [worker.kill() for worker in workers])  # no endless readline
+        watchdog.start()
+        self.addCleanup(watchdog.cancel)
+
         def say(worker, text):
             worker.stdin.write(text + "\n")
             worker.stdin.flush()
@@ -590,7 +596,8 @@ class KilledTest(Copies):
     def killed(self, function, number, when, status):
         done = subprocess.run(
             [sys.executable, "-c", KILLED, str(SRC), str(self.a), function, str(number), when, status],
-            env={**os.environ, "PLANMAP_ACTOR": "agent-a"}, capture_output=True, text=True, encoding="utf-8")
+            env={**os.environ, "PLANMAP_ACTOR": "agent-a"}, capture_output=True, text=True, encoding="utf-8",
+            timeout=60)
         self.assertIn(done.returncode, (0, 9), done.stderr)
         return done.returncode == 9
 
@@ -627,14 +634,15 @@ class KilledTest(Copies):
     def check_every_step(self, before, status, old, new, functions):
         for function in functions:
             for when in ("before", "after"):
-                number, killed = 0, True
-                while killed:
-                    number += 1
+                for number in range(1, 30):  # a failed step must end the loop, not repeat it
+                    killed = False
                     with self.subTest(function=function, number=number, when=when):
                         self.reset(before)
                         killed = self.killed(function, number, when, status)
                         self.check(old, new)
-                    self.assertLess(number, 30)
+                    if not killed:
+                        break
+                self.assertFalse(killed)
                 self.assertGreater(number, 1, f"{function} was never called")
 
     def test_while_a_task_is_taken(self):
