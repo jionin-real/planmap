@@ -54,14 +54,38 @@ an empty line. Other fields: `parent`, `depends_on`, `value`, `effort`,
 
 **Ids.** Use ids the plan already has (codes in titles and statuses, like
 `API-12`). If only table row numbers exist, add a prefix (`P-3`) and keep the
-original number in the description. Repeated numbers get a suffix (`P-3a`,
-`P-3b`); explain each in its description.
+original number in the description. Repeated numbers of different tasks get a
+suffix (`P-3a`, `P-3b`); explain each in its description. Two rows that are one
+task: see **Status.**
 
 **Titles.** A title must not repeat the id: `planmap next` prints the id
 separately.
 
-**Status.** Only what the source says. Unclear goes in as `idea` and is listed
-in your report. Partly done is `in_progress`.
+**Status.** Only what the source says.
+- A status cell may hold several dated statuses or stages, such as
+  "approved 2026-03-01, done 2026-03-09". The task's status is the latest one by
+  date; when dates are missing, the last one in the cell. Earlier ones are
+  history, not the status.
+- Partly done is `in_progress`. Later text such as "stage 1 done, stage 2
+  remains" is partly done, not done.
+- The same id or number in two rows may be one task described twice (a short
+  entry and a later, fuller one). The later row usually carries the newer
+  status: compare both and take the latest status. Keep both rows' lines in
+  `source` and say in the description that two rows were merged. Do not create
+  two tasks for one id. If it is not clear whether they are one task, use
+  suffixes (as for repeated numbers) and list the pair in your report.
+- The date given with that latest status goes to `closed` only when the task is
+  `done` or `rejected`.
+- Unclear goes in as `idea` and is listed in your report.
+
+**Status check.** After the script runs, the script itself (not you by hand)
+lists:
+- every task whose final status is not `done` or `rejected` but whose status
+  text contains a word of completion in the source's language (in English:
+  "done", "finished", "shipped");
+- every id or number that came from two rows, whether merged or given suffixes.
+
+Put both lists in your report.
 
 **Source.** Every record gets `source:` with file lines, such as
 `docs/old-plan.md:12-18`.
@@ -97,8 +121,10 @@ date is set when the task is closed.
 1. The preview of the import: counts, tasks that will be `assumed`, decisions
    without verified sources, records with errors.
 2. A sample of 10 tasks next to their source lines.
-3. Your lists: unclear statuses, shared-word pairs, id suffixes, decisions left
-   out, and the explanations of skipped ids and uncovered lines.
+3. Your lists: unclear statuses, tasks whose status text mentions completion but
+   whose status is not `done` or `rejected`, ids built from two rows,
+   shared-word pairs, id suffixes, decisions left out, and the explanations of
+   skipped ids and uncovered lines.
 
 State plainly: `source` proves that a line exists, not that your summary of it
 is right. The final comparison with the original is the human's.
