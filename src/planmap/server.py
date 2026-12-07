@@ -24,7 +24,7 @@ META_VERSION, META_CAPABILITIES = f"{META}protocolVersion", f"{META}clientCapabi
 UNSUPPORTED_VERSION = -32022
 MAX_LINE = 16 * 1024 * 1024  # bytes in one message; a longer line is read and thrown away in pieces
 DRAIN_CHUNK = 64 * 1024
-ONE_LINE_ARGUMENTS = ("title", "roi_reason", "commit", "do", "expect")
+ONE_LINE_ARGUMENTS = ("title", "roi_reason", "waits", "commit", "do", "expect")
 BODY_ARGUMENTS = ("description", "append")
 # The tool list and the instructions follow the files on disk, and no change is announced.
 CACHE = {"ttlMs": 0, "cacheScope": "private"}
@@ -68,13 +68,14 @@ TASK_FIELDS = {
     "value": _int("user or app benefit, 1-5"),
     "effort": _str(enum=list(EFFORTS)),
     "roi_reason": _str("one line"),
+    "waits": _str("awaited event or decision; not ready"),
 }
 
 TOOLS = [
     {
         "name": "next",
         "description": "What to do now: due post-deploy checks, tasks in progress, ready tasks by ROI.",
-        "inputSchema": _object({"section": _str(enum=["checks", "in_progress", "ready"]), **PAGING}),
+        "inputSchema": _object({"section": _str(enum=["checks", "in_progress", "waiting", "ready"]), **PAGING}),
     },
     {
         "name": "search",
@@ -109,7 +110,7 @@ TOOLS = [
     },
     {
         "name": "update",
-        "description": "Change a task; only passed fields change. Clear: \"\" for parent, effort, roi_reason, commit; 0 for value.",
+        "description": "Change a task; only passed fields change. Clear: \"\" for parent, effort, roi_reason, waits, commit; 0 for value.",
         "inputSchema": _object({
             "id": _str(),
             "status": STATUS,
@@ -133,7 +134,7 @@ TOOLS = [
         "name": "overview",
         "description": "Counts, in progress, open, done, deferred, rejected, decisions (each cut at limit; section/offset page one), for designing new tasks; section=changes: the journal; progress.",
         "inputSchema": _object({
-            "section": _str(enum=["open", "done", "deferred", "rejected", "decisions", "failed_checks", "changes", "progress"]),
+            "section": _str(enum=["waiting", "open", "done", "deferred", "rejected", "decisions", "failed_checks", "changes", "progress"]),
             "since": _str("changes: YYYY-MM-DD or a time from the journal"),
             **PAGING,
         }),

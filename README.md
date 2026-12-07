@@ -175,12 +175,12 @@ Six tools, the same in MCP and on the command line:
 
 | Tool | Parameters | What it does |
 |---|---|---|
-| `next` | `section` (`checks`, `in_progress`, `ready`), `limit`, `offset` | what to do now: due post-deploy checks, tasks in progress, ready tasks by ROI |
+| `next` | `section` (`checks`, `in_progress`, `waiting`, `ready`), `limit`, `offset` | what to do now: due post-deploy checks, tasks in progress, waiting tasks, ready tasks by ROI |
 | `search` | `query`, `status` (a status, `open` or `blocked`), `parent`, `limit`, `offset` | find tasks and decisions, one line each |
 | `get` | `id`, `body_offset`, `history` | one task or decision in full, with blockers, children and `rev`; `history=true` adds its last 3 changes from the journal |
-| `add` | `title`, `kind` (`task` or `decision`), `description`, `id`, `status`, `parent`, `value`, `effort`, `roi_reason`, `depends_on`, `checks`, `force` | create a task or record a decision; refuses similar titles unless `force` |
-| `update` | `id`, `title`, `status`, `append`, `description` with `rev`, `parent`, `value`, `effort`, `roi_reason`, `depends_add`, `depends_remove`, `commit`, `add_checks`, `check`, `claim`, `force`, `confirm` | change a task; only the passed fields change |
-| `overview` | `section`, `since`, `limit`, `offset` | counts and lists for designing new tasks; `section` is `open`, `done`, `deferred`, `rejected`, `decisions`, `failed_checks`, `changes` or `progress` |
+| `add` | `title`, `kind` (`task` or `decision`), `description`, `id`, `status`, `parent`, `value`, `effort`, `roi_reason`, `waits`, `depends_on`, `checks`, `force` | create a task or record a decision; refuses similar titles unless `force` |
+| `update` | `id`, `title`, `status`, `append`, `description` with `rev`, `parent`, `value`, `effort`, `roi_reason`, `waits`, `depends_add`, `depends_remove`, `commit`, `add_checks`, `check`, `claim`, `force`, `confirm` | change a task; only the passed fields change |
+| `overview` | `section`, `since`, `limit`, `offset` | counts and lists for designing new tasks; `section` is `waiting`, `open`, `done`, `deferred`, `rejected`, `decisions`, `failed_checks`, `changes` or `progress` |
 
 - `overview section=changes since=2026-12-01` shows what changed in the plan since a date (or since a time stamp taken from the journal). `since` is an error with any other section.
 - `overview section=progress` shows done by count and by weight, groups, the last four weeks, stuck tasks and checks.
@@ -232,7 +232,7 @@ A tool parameter is an option with the same name, `_` replaced by `-` (`body_off
 - `--depends-on`, `--depends-add`, `--depends-remove` are repeated, one id each.
 - `--checks` of `add` and `--add-checks` of `update` take three values: due date, action, expectation (may be `""`). Repeatable.
 - `--check 1 passed` marks check number 1. One check per command.
-- To clear a field: `""` for `--parent`, `--effort`, `--roi-reason`, `--commit`; `--value 0`.
+- To clear a field: `""` for `--parent`, `--effort`, `--roi-reason`, `--waits`, `--commit`; `--value 0`.
 - `--description -` and `--append -` read the text from stdin as UTF-8 (only one of the two at a time). File paths are not accepted:
 
 ```bash
@@ -265,6 +265,7 @@ Add this block only to the rules file of the project itself (`CLAUDE.md` for Cla
 - Add new ideas with status `idea`. Move to `approved` only on the user's decision.
 - When you take a task, `update status=in_progress`. A warning "already in_progress" means another chat may be doing it: ask the user.
 - When finished, `update status=done` with `commit`. If the result must be verified after deploy, use `add_checks` with a date.
+- What waits for an event or a decision with no date: `update waits="after the deploy"`. Once it has happened, `update waits=""` and, for a check, `add_checks` with a date. If it happens at once, add the dated check and skip `waits`.
 - When you perform a check from `next`, `update check={"n": 1, "status": "passed"}` (or `failed`).
 - For an important decision, `add kind=decision` and give the reason in `description`.
 - Never delete tasks: unneeded ones get status `rejected`.
@@ -286,6 +287,7 @@ Also only in the project's own rules file, not in the client's global settings: 
 - Add new ideas with status `idea` (the default). Move to `approved` only on the user's decision.
 - Taking a task: `planmap update ID --status in_progress`. A warning "already in_progress" means another chat may be doing it: ask the user. `--force` only with the user's consent.
 - Finished: `planmap update ID --status done --commit HASH`. If the result must be verified after deploy: `--add-checks YYYY-MM-DD "what to do" "what is expected"`.
+- What waits for an event or a decision with no date: `planmap update ID --waits "after the deploy"`. Once it has happened, `planmap update ID --waits ""` and, for a check, `--add-checks` with a date. If it happens at once, add the dated check and skip `--waits`.
 - When you perform a check from `next`: `planmap update ID --check 1 passed` (or `failed`).
 - For an important decision: `planmap add "what was decided" --kind decision --description "why"`.
 - Pass long text through stdin: `--description -` or `--append -`.
@@ -339,6 +341,7 @@ A free-form description of the task.
 | `status` | `idea`, `approved`, `in_progress`, `done`, `deferred`, `rejected` |
 | `value` | benefit to the app or the user, 1–5 |
 | `effort` | `S`, `M`, `L` |
+| `waits` | optional, one line: what the task waits for, see [Waiting for something without a date](#waiting-for-something-without-a-date) |
 | `checks[].status` | `pending`, `passed`, `failed` |
 
 Decisions live in `.planmap/decisions/`: `id`, `title` (what was decided), `date`, and in the body, why.
@@ -351,11 +354,31 @@ Every change made through planmap (`add`, `update`, `import`) is also recorded a
 
 ## How "what to do" is computed
 
-- A task is **ready** if its status is `approved`, all its dependencies are `done`, it has no unfinished child tasks, and its parent is not `deferred` or `rejected`.
+- A task is **ready** if its status is `approved`, all its dependencies are `done`, it has no unfinished child tasks, and its parent is not `deferred` or `rejected`. A task with `waits` is never ready.
 - A parent's dependencies apply to its children too.
 - Dependencies that would make tasks wait for each other in a circle (including through a parent) are rejected.
 - Order: ROI = `value` / weight of `effort` (S=1, M=2, L=4), then the number of tasks it unblocks. Tasks without an estimate go last.
-- `next` also shows `pending` checks whose date has come, and tasks in progress.
+- `next` also shows `pending` checks whose date has come, tasks in progress, and waiting tasks.
+
+## Waiting for something without a date
+
+A check needs a date. What has none, such as "check after the deploy" or "waiting for a decision", goes into `waits`, one optional line of a task (not of a decision).
+
+- While `waits` is set the task is not ready. Its children and the tasks that depend on it are not affected by the field.
+- `next` and `overview` list such tasks apart, under `waiting`, `done` ones included; `deferred` and `rejected` ones are left out.
+- Only you clear it, with `waits=""`. No date, no reminder and no change of status does it: planmap never decides that the event has happened. Setting `done` on a task that still waits passes with a warning.
+
+The flow "after the deploy": set `waits`; when the event has happened, clear it and add a dated check:
+
+```bash
+planmap update T-7K3Q --waits "check the home page after the deploy"
+```
+
+```bash
+planmap update T-7K3Q --waits "" --add-checks 2026-12-20 "Open the home page" "Charts appear"
+```
+
+If the event happens at once, no `waits` is needed: add the dated check directly.
 
 ## Parallel work
 
@@ -400,6 +423,7 @@ roi_reason: Faster first screen
 created: 2026-01-10
 closed: 2026-02-01
 commit: abc1234
+waits: a decision on the chart palette
 check: 2026-03-01 | Open the home page | Charts appear | pending
 source: docs/old-plan.md:12-18, commit:1a2b3c4d
 
@@ -418,7 +442,7 @@ Why it was decided so.
 ```
 
 - Heading: `## task: ID | Title`. Instead of an ID you can write `new` (an id will be created) or `@name`, a temporary label for referring to the task from the same file.
-- All fields are optional (for a decision, `date` and the description are required). `check` can be repeated: `due | action | expected result | status`.
+- All fields are optional (for a decision, `date` and the description are required). `check` can be repeated: `due | action | expected result | status`. `waits` (tasks only) is one line, given once.
 - `source` says where the record comes from, see below; items are separated by commas, and a path that contains a comma is written in double quotes: `source: "docs/a,b.md:3", other.py:4`.
 
 ### Sources
@@ -520,6 +544,6 @@ Real measurement (Claude Code 2.1.330, invented data), made before `overview` go
 | `search` (default) | 406 |
 | `overview` (abridged, as it was then) | 754 |
 
-`python3 tools/measure.py` builds a project of 500 invented tasks and estimates the same answers by the number of characters, in a typical (Latin 4 characters per token, Cyrillic 2.2) and a pessimistic (3 and 1.2) variant. With the current default answers, the descriptions plus `next`, `search` and `overview` come to 3738 tokens (typical) or 5822 (pessimistic), about 3% of the plan text (111212 tokens typical, 190074 pessimistic; 500 tasks and 30 decisions). The check fails (exit code 1) if the pessimistic ratio goes above 20%.
+`python3 tools/measure.py` builds a project of 500 invented tasks and estimates the same answers by the number of characters, in a typical (Latin 4 characters per token, Cyrillic 2.2) and a pessimistic (3 and 1.2) variant. With the current default answers, the descriptions plus `next`, `search` and `overview` come to 3784 tokens (typical) or 5884 (pessimistic), about 3% of the plan text (111212 tokens typical, 190074 pessimistic; 500 tasks and 30 decisions). The check fails (exit code 1) if the pessimistic ratio goes above 20%.
 
 These are estimates by characters, not a count by the Claude tokenizer. The real measurement shows the estimate undercounts the tool descriptions by about 1.3–1.7 times, so treat the numbers as an order of magnitude. Answers are longer with `limit=50`.

@@ -23,7 +23,7 @@ MARKER = "<!-- planmap-import v1 -->"
 HEADING = re.compile(r"^##[ \t]+(task|decision)[ \t]*:[ \t]*(.*)$", re.IGNORECASE)
 FIELD = re.compile(r"^([\w-]+)[ \t]*:(?!//)[ \t]*(.*)$")
 TASK_FIELDS = {"status", "parent", "depends_on", "value", "effort", "roi_reason",
-               "created", "closed", "commit", "check", "source"}
+               "created", "closed", "commit", "check", "source", "waits"}
 DECISION_FIELDS = {"date", "source"}
 FENCE = re.compile(r"^[ \t]*(```|~~~)")
 LIST_ITEM = re.compile(r"^([ \t]*)(?:[-*+]|\d{1,4}[.)])[ \t]+(.*)$")
@@ -536,6 +536,7 @@ def _build_record(entry: Entry, resolved: dict[str, str], snapshot) -> None:
             lambda: model.check_choice(fields["effort"].upper(), tuple(EFFORTS), "effort"))
     task.roi_reason = model.one_line(fields.get("roi_reason"))
     task.commit = model.one_line(fields.get("commit"))
+    task.waits = attempt(lambda: model.one_line(fields.get("waits"), "waits"))
     for key in ("created", "closed"):
         if fields.get(key):
             setattr(task, key, attempt(lambda: model.check_date(fields[key], key)))

@@ -48,7 +48,7 @@ Why it was decided.
 
 The first line is the marker. Fields follow the heading, the description after
 an empty line. Other fields: `parent`, `depends_on`, `value`, `effort`,
-`roi_reason`, `created`, `closed`, `commit`, `check`. Full format: planmap README, section "Intermediate format".
+`roi_reason`, `waits`, `created`, `closed`, `commit`, `check`. Full format: planmap README, section "Intermediate format".
 
 ## Rules for the script
 
@@ -76,6 +76,8 @@ separately.
   suffixes (as for repeated numbers) and list the pair in your report.
 - The date given with that latest status goes to `closed` only when the task is
   `done` or `rejected`.
+- Waiting is not a status. "Check after the deploy" or "waiting for a decision"
+  leaves the status as the source says and goes to `waits:` (see **Checks.**).
 - Unclear goes in as `idea` and is listed in your report.
 
 **Status check.** After the script runs, the script itself (not you by hand)
@@ -112,9 +114,21 @@ that line from `git blame`, put that commit in `source`, and write "date from
 git blame" in the description. If that is impossible, leave the decision out of
 the transfer and tell the user.
 
-**Checks.** A check needs a due date. A conditional check ("after deploy") does
-not go into `check:`; keep it as a reference in the task's `source`. The due
-date is set when the task is closed.
+**Checks.** A check needs a due date. A conditional check ("check after the
+deploy") does not go into `check:`, and neither does an action that waits for a
+person ("Dana to pick the pricing tiers"). Both go to `waits:` of the task they
+belong to, one line per task (join several with "; "):
+
+```markdown
+## task: API-12 | Rate limiting
+status: done
+waits: check the limits after the deploy
+source: docs/old-plan.md:12-18
+```
+
+The status stays what the source says. If no task owns the item, make a task
+for it with status `idea` and `waits:`. `source` still points at the line. Never
+invent a date: the dated check is added once the event has happened.
 
 ## What to show before `--write`
 

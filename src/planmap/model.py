@@ -44,7 +44,7 @@ CLAIM_TIME = "%Y-%m-%dT%H:%M:%SZ"
 CLAIM_TEXT = re.compile(r"holder: (\S+)\nexpires: ([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)\n?")
 
 TASK_KEYS = (
-    "id", "title", "status", "parent", "depends_on", "value", "effort",
+    "id", "title", "status", "parent", "depends_on", "waits", "value", "effort",
     "roi_reason", "created", "created_by", "closed", "closed_by", "commit", "basis", "source", "checks",
 )
 DECISION_KEYS = ("id", "title", "date", "source")
@@ -205,6 +205,7 @@ class Task:
     status: str = "idea"
     parent: str | None = None
     depends_on: list[str] = field(default_factory=list)
+    waits: str | None = None  # an event or a decision with no date; cleared by hand
     value: int | None = None
     effort: str | None = None
     roi_reason: str | None = None
@@ -290,6 +291,7 @@ def parse_task(text: str) -> Task:
         task.parent = check_id(parent) if parent else None
         if "depends_on" in values:
             task.depends_on = [check_id(item) for item in fm.decode_list(*values["depends_on"])]
+        task.waits = check_line(_scalar(values, "waits"), "waits")
         value = _scalar(values, "value")
         task.value = check_value(value) if value is not None else None
         effort = _scalar(values, "effort")
@@ -353,6 +355,7 @@ def serialize_task(task: Task) -> str:
         f"status: {task.status}",
         f"parent: {enc(task.parent)}",
         f"depends_on: [{', '.join(enc(item) for item in task.depends_on)}]",
+        *([f"waits: {enc(task.waits)}"] if task.waits else []),
         f"value: {'' if task.value is None else task.value}",
         f"effort: {task.effort or ''}",
         f"roi_reason: {enc(task.roi_reason)}",

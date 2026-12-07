@@ -4,6 +4,7 @@ Rules:
 * a dependency is satisfied only when the task it points to is done;
 * a child inherits the dependencies of all its parents;
 * a parent is finished after its children;
+* a task that waits for something (`waits`) is not ready; its children and dependants are not touched;
 * an assumed task, or one claimed by someone else, is not ready.
 """
 
@@ -17,6 +18,7 @@ from .model import OPEN_STATUSES, Check, Claim, Task
 from .store import Snapshot
 
 START, END = 0, 1
+WAITING_ORDER = ("in_progress", "approved", "idea", "done")  # deferred and rejected are not listed
 
 
 class Graph:
@@ -92,6 +94,7 @@ class Graph:
         return (
             task.status == "approved"
             and task.basis is None
+            and not task.waits
             and self.foreign_claim(task) is None
             and not self.blockers(task)
             and not self.has_open_children(task)
@@ -121,6 +124,11 @@ class Graph:
 
     def in_progress(self) -> list[Task]:
         return sorted((t for t in self.tasks.values() if t.status == "in_progress"), key=self.priority)
+
+    def waiting(self) -> list[Task]:
+        """Tasks with `waits`, done ones too, so that nothing awaited is forgotten."""
+        return sorted((t for t in self.tasks.values() if t.waits and t.status in WAITING_ORDER),
+                      key=lambda t: (WAITING_ORDER.index(t.status), t.id.casefold()))
 
     # cycles
     #
