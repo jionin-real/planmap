@@ -299,14 +299,14 @@ Also only in the project's own rules file, not in the client's global settings: 
 
 ## Updating
 
-The clone stands on a release tag, so fetch the tags and check out the new one (here `v0.2.0`; take the tag of the newest release):
+The clone stands on a release tag, so `git pull` does not work there. Fetch the tags, then check out the newest one: replace `vX.Y.Z` with the tag of the newest release on the repository's releases page.
 
 ```bash
 git -C planmap fetch --tags
 ```
 
 ```bash
-git -C planmap checkout v0.2.0
+git -C planmap checkout vX.Y.Z
 ```
 
 ```bash
