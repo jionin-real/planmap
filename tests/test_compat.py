@@ -1,4 +1,4 @@
-"""This version works with the plans of every released one (decision 48).
+"""This version works with the plans of every released one, so that an upgrade never loses a plan.
 
 The plans in tests/old_plans/ were written by the code of the release tags, see
 tests/old_plans/make.py; all their data is invented.

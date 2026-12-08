@@ -310,7 +310,7 @@ class ClaimTest(Case):
         self.assertFalse(self.claim_path("A").exists())
 
     def test_claimed_task_is_not_ready_for_others(self):
-        # a claim is in force only on a task in progress (P-24)
+        # a claim is in force only on a task in progress
         task = self.project.load().task("A")
         task.status = "in_progress"
         self.project.save(task)

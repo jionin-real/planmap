@@ -106,14 +106,14 @@ class WindowsCommandsTest(unittest.TestCase):
 
 class DocsLanguageTest(unittest.TestCase):
     def test_no_cyrillic_in_docs_outside_code(self):
-        for path in sorted((ROOT / "docs").glob("*.md")):
+        for path in sorted((ROOT / "docs").rglob("*.md")):
             inside = False
             for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
                 if line.startswith("```"):
                     inside = not inside
                 elif not inside:
                     prose = re.sub(r"`[^`]*`", "", line)
-                    self.assertIsNone(re.search("[а-яА-ЯёЁ]", prose), f"{path.name}:{number}: Cyrillic outside code")
+                    self.assertIsNone(re.search("[а-яА-ЯёЁ]", prose), f"{path.relative_to(ROOT).as_posix()}:{number}: Cyrillic outside code")
 
 
 if __name__ == "__main__":

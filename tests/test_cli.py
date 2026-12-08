@@ -168,7 +168,7 @@ class SameAnswersTest(CliCase):
                 self.assertSameButHints(self.ok(*arguments), expected + "\n")
 
     def assertSameButHints(self, cli, mcp):
-        """The two texts are the same, except that a hint is a command in the CLI's words (P-24)."""
+        """The two texts are the same, except that a hint is a command in the CLI's words."""
         cli_lines, mcp_lines = cli.split("\n"), mcp.split("\n")
         self.assertEqual(len(cli_lines), len(mcp_lines), (cli, mcp))
         for mine, theirs in zip(cli_lines, mcp_lines):

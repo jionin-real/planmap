@@ -56,7 +56,7 @@ def _claimed(task_id: str, claim: Claim) -> str:
 
 
 def _journal(notes: list[str] | None, project: store.Project, events: list) -> None:
-    """Record the events; a failure becomes a warning, the change stands (decision 34)."""
+    """Record the events; a failure becomes a warning, the change stands."""
     warning = journal.write(project, events)
     if warning and notes is not None:
         notes.append(warning)
