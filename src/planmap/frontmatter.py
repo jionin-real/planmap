@@ -23,8 +23,8 @@ _NUMBERISH = re.compile(
     re.IGNORECASE)
 
 
-def split_document(text: str) -> tuple[list[str], str]:
-    """Return (frontmatter lines, body)."""
+def split_document(text: str) -> tuple[list[str], str, str]:
+    """Return (frontmatter lines, body, what was cut off the end of the body)."""
     text = text.removeprefix("\ufeff").replace("\r\n", "\n")
     lines = text.split("\n")
     if has_conflict_markers(lines):
@@ -33,8 +33,9 @@ def split_document(text: str) -> tuple[list[str], str]:
         raise ParseError("file does not start with '---' frontmatter")
     for index in range(1, len(lines)):
         if lines[index].rstrip() == "---":
-            body = "\n".join(lines[index + 1 :]).strip("\n").rstrip()
-            return lines[1:index], body
+            rest = "\n".join(lines[index + 1 :])
+            kept = rest.rstrip()
+            return lines[1:index], kept.lstrip("\n"), rest[len(kept) :]
     raise ParseError("frontmatter is not closed with '---'")
 
 

@@ -42,6 +42,10 @@ def validate(project: Project) -> tuple[Snapshot, list[str], list[str]]:
         warnings.extend(
             f"{record.id}: {name} has the forbidden character U+{ord(char):04X} at an edge, it is read "
             "without it; remove it from the file" for name, char in record.trimmed)
+        if record.dropped_end:
+            warnings.append(
+                f"{record.id}: description ends with the forbidden character U+{ord(record.dropped_end):04X}, "
+                "it is read without it and the next write of the file removes it")
     warnings.extend(
         f"{p.path}: unreadable claim, counts as free: {p.message}" for p in snapshot.claim_problems)
     for name in sorted(snapshot.claims):

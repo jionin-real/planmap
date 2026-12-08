@@ -31,7 +31,7 @@ planmap needs Python 3.10 or newer. If `python3` is missing or older, uv can pro
 The program is installed once per user and connected separately in each project. It is installed from the release tag of the repository, which needs git:
 
 ```bash
-uv tool install git+https://github.com/jionin-real/planmap@v0.4.0
+uv tool install git+https://github.com/jionin-real/planmap@v0.4.1
 ```
 
 planmap is not on PyPI: do not install a package of that name from there.
@@ -49,7 +49,7 @@ git clone https://github.com/jionin-real/planmap planmap
 ```
 
 ```bash
-git -C planmap checkout v0.4.0
+git -C planmap checkout v0.4.1
 ```
 
 ```bash
