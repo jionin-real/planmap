@@ -226,6 +226,7 @@ class Task:
     extra: list[str] = field(default_factory=list)
     rev: str = ""
     trimmed: tuple[tuple[str, str], ...] = ()  # (field, character) that reading the file dropped
+    dropped_end: str = ""  # a forbidden character that reading dropped from the end of the description
 
     @property
     def roi(self) -> float | None:
@@ -244,10 +245,11 @@ class Decision:
     rev: str = ""
     source: list[str] = field(default_factory=list)
     trimmed: tuple[tuple[str, str], ...] = ()  # as for a task
+    dropped_end: str = ""  # as for a task
 
 
 def _read_entries(text: str, known: tuple[str, ...]):
-    lines, body = fm.split_document(text)
+    lines, body, cut = fm.split_document(text)
     values: dict[str, tuple[str, list[str]]] = {}
     extra: list[str] = []
     for key, inline, block in fm.group_entries(lines):
@@ -265,7 +267,8 @@ def _read_entries(text: str, known: tuple[str, ...]):
             extra.extend(block)
     while extra and not extra[-1].strip():
         extra.pop()
-    return values, extra, body
+    dropped = _DROPPED.search(cut)
+    return values, extra, body, dropped.group() if dropped else ""
 
 
 def _trimmed(values) -> tuple[tuple[str, str], ...]:
@@ -296,7 +299,7 @@ def _required(values, key: str) -> str:
 
 
 def parse_task(text: str) -> Task:
-    values, extra, body = _read_entries(text, TASK_KEYS)
+    values, extra, body, dropped_end = _read_entries(text, TASK_KEYS)
     try:
         task = Task(
             id=check_id(_required(values, "id")),
@@ -304,6 +307,7 @@ def parse_task(text: str) -> Task:
             status=check_choice(_required(values, "status"), STATUSES, "status"),
             body=body,
             extra=extra,
+            dropped_end=dropped_end,
         )
         parent = _scalar(values, "parent")
         task.parent = check_id(parent) if parent else None
@@ -400,7 +404,7 @@ def serialize_task(task: Task) -> str:
 
 
 def parse_decision(text: str) -> Decision:
-    values, extra, body = _read_entries(text, DECISION_KEYS)
+    values, extra, body, dropped_end = _read_entries(text, DECISION_KEYS)
     try:
         return Decision(
             id=check_id(_required(values, "id")),
@@ -410,6 +414,7 @@ def parse_decision(text: str) -> Decision:
             extra=extra,
             source=_read_source(values),
             trimmed=_trimmed(values),
+            dropped_end=dropped_end,
         )
     except ParseError:
         raise

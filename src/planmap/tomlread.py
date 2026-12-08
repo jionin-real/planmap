@@ -1,4 +1,4 @@
-"""A reader of TOML 1.0, for `.codex/config.toml`: Python 3.10 has none and planmap has no dependencies.
+"""A reader of TOML 1.1, for `.codex/config.toml`: Python 3.10 has none and planmap has no dependencies.
 
 It answers two questions of `setup`: is the file TOML at all, and what does it already say
 about `mcp_servers`. Strings, arrays and inline tables are returned as they read; numbers,
@@ -12,7 +12,7 @@ import re
 MAX_DEPTH = 100
 _BARE = re.compile(r"[A-Za-z0-9_-]+")
 _DIGITS = r"[0-9](?:_?[0-9])*"
-_TIME = r"[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?"
+_TIME = r"[0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]+)?)?"  # seconds may be left out
 _SCALAR = re.compile(
     r"(?:true|false"
     rf"|[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}(?:[Tt ]{_TIME}(?:[Zz]|[+-][0-9]{{2}}:[0-9]{{2}})?)?"
@@ -22,7 +22,7 @@ _SCALAR = re.compile(
     rf"|[+-]?(?:0|[1-9](?:_?[0-9])*)(?:\.{_DIGITS})?(?:[eE][+-]?{_DIGITS})?"
     r")(?=[ \t\r\n#,\]}]|\Z)"
 )
-_ESCAPES = {"b": "\b", "t": "\t", "n": "\n", "f": "\f", "r": "\r", '"': '"', "\\": "\\"}
+_ESCAPES = {"b": "\b", "e": "\x1b", "t": "\t", "n": "\n", "f": "\f", "r": "\r", '"': '"', "\\": "\\"}
 
 
 class Invalid(Exception):
@@ -82,7 +82,7 @@ class _Reader:
             self.at = len(self.text) if end < 0 else end
 
     def space(self) -> None:
-        """Blanks, comments and line ends, as allowed between the items of an array."""
+        """Blanks, comments and line ends, as allowed inside an array or an inline table."""
         while True:
             self.blanks()
             self.comment()
@@ -206,16 +206,15 @@ class _Reader:
 
     def inline(self, depth: int) -> Inline:
         table: dict = {}
-        self.blanks()
-        if self.take("}"):
-            return Inline()
         while True:
-            self.assign(table, depth)
-            self.blanks()
+            self.space()
+            if self.take("}"):
+                return Inline(table)
+            self.assign(table, depth)  # no line end between the key, "=" and the value
+            self.space()
             if not self.take(","):
                 self.need("}")
                 return Inline(table)
-            self.blanks()
 
     # strings
 
@@ -282,7 +281,7 @@ class _Reader:
         self.at += 1
         if char in _ESCAPES:
             return _ESCAPES[char]
-        size = {"u": 4, "U": 8}.get(char)
+        size = {"x": 2, "u": 4, "U": 8}.get(char)
         digits = self.peek(size) if size else ""
         if not size or len(digits) != size or not re.fullmatch(r"[0-9A-Fa-f]+", digits):
             self.fail()

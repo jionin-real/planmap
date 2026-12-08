@@ -3,10 +3,16 @@ chains and deep nesting. Plans are invented and held in memory.
 
 The test compares a plan with one four times larger on the same machine, so it does not
 depend on how fast that machine is. Linear work takes about 4 times longer, quadratic 16.
+
+A shared machine changes speed while the test runs, and the times are milliseconds. So the
+runs of the two sizes alternate, one sample of the small plan is four runs and thus lasts
+as long as one of the large plan, and a ratio over the limit is measured again, more times,
+before it fails: more samples take noise away and leave real growth.
 """
 
 import datetime as dt
 import gc
+import math
 import tempfile
 import time
 import unittest
@@ -19,7 +25,7 @@ from planmap.model import Task
 
 SMALL, LARGE = 1000, 4000
 LIMIT = 8
-RUNS = 5
+ROUNDS, MOST_ROUNDS = 5, 20
 TODAY = dt.date(2026, 6, 1)
 STATUSES = ("idea", "approved", "approved", "in_progress", "done", "done", "deferred", "rejected")
 
@@ -63,18 +69,28 @@ def commands(project, count):
     }
 
 
-def best(action):
-    times = []
+def sample(action, calls):
+    """Seconds for one call, timed over `calls` of them."""
+    start = time.perf_counter()
+    for _ in range(calls):
+        action()
+    return (time.perf_counter() - start) / calls
+
+
+def best(small, large):
+    """The shortest time of each action. They are measured in turns, under the same conditions."""
+    least_small = least_large = math.inf
     gc.collect()
     gc.disable()  # a collection in the middle of one size only would distort the ratio
     try:
-        while len(times) < RUNS and (not times or min(times) < 1):  # no repeats of a run that is slow anyway
-            start = time.perf_counter()
-            action()
-            times.append(time.perf_counter() - start)
+        for done in range(1, MOST_ROUNDS + 1):
+            least_small = min(least_small, sample(small, LARGE // SMALL))
+            least_large = min(least_large, sample(large, 1))
+            if least_large > 1 or done >= ROUNDS and least_large < LIMIT * least_small:  # no repeats of a slow run
+                break
     finally:
         gc.enable()
-    return min(times)
+    return least_small, least_large
 
 
 class GrowthTest(unittest.TestCase):
@@ -82,16 +98,16 @@ class GrowthTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
             store.init(root)
-            times = {}
+            actions = []
             for count in (SMALL, LARGE):
                 project = Held(root)
                 project.snapshot = plan(shape, count)
-                for name, action in commands(project, count).items():
-                    times.setdefault(name, []).append(best(action))
-        for name, (small, large) in times.items():
-            with self.subTest(command=name):
-                self.assertLess(large, LIMIT * small,
-                                f"{name}: {small:.4f} s for {SMALL} tasks, {large:.4f} s for {LARGE}")
+                actions.append(commands(project, count))
+            for name in actions[0]:
+                small, large = best(actions[0][name], actions[1][name])
+                with self.subTest(command=name):
+                    self.assertLess(large, LIMIT * small,
+                                    f"{name}: {small:.4f} s for {SMALL} tasks, {large:.4f} s for {LARGE}")
 
     def test_dependency_chain(self):
         self.check("chain")
