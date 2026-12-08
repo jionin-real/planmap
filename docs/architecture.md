@@ -17,6 +17,8 @@
 | `importer.py` | parse input, plan, write, reconcile, report, the whole import run |
 | `sources.py` | where an imported record comes from: parse references, read the named files, check lines and commits |
 | `doctor.py` | `planmap doctor`: read-only checks of the installation, the project and its two connection files |
+| `connect.py` | `planmap setup`: plan the changes to the connection and rules files, show them, write them |
+| `tomlread.py` | a TOML 1.0 reader, as Python 3.10 has none (used by `connect.py` and `doctor.py`) |
 | `validate.py` | consistency of files and graph, its report |
 | `display.py` | output safety: `safe` escapes control and bidirectional characters, `Stream` wraps stdout and stderr of the CLI |
 | `journal.py` | the change journal: events from a change, append under the lock, tolerant reading, `since` |
@@ -32,6 +34,7 @@
                       so arguments, checks and answers are the same
                       ops  ->  query, only to word the reply to a change
                       graph, similar, model are shared
+    cli setup  ->  connect  ->  connection and rules files in the project root, then doctor's checks
     shared  ->  <git common dir>/planmap/   (next, get, search, overview, update)
 
 Hints in answers (paging footers, `force`, `since`) are worded once, in `query.py`: `server.call_tool(..., cli=True)`, passed only by `cli.py`, turns them into `planmap` commands; MCP words are unchanged.
@@ -69,7 +72,7 @@ Russian words remain only as recognized input (importer, similar).
   `--source`), never a path only mentioned in them. It looks commits up with the
   local `git rev-parse`: no shell, no `GIT_*` from the environment, no network, and
   git only from absolute folders of `PATH`. Wrong input is found before any write.
-- `shared.py` is the one place that writes outside `.planmap/`: into `planmap/` of the
+- Two modules write outside `.planmap/`. `shared.py` writes into `planmap/` of the
   git common directory of the project's own repository. A `.git` file is accepted only
   when that directory points back at it, so a planted file cannot aim writes elsewhere.
 - `doctor` reads the project and `.mcp.json` and `.codex/config.toml` in its root,
@@ -80,7 +83,11 @@ Russian words remain only as recognized input (importer, similar).
 - One-line fields (title, reasons, `waits`, actors, commit, check texts) are checked on write and on read: no line breaks, no invisible or bidirectional characters; text bodies refuse controls and turn `U+2028/9` into newlines.
 - The MCP server reads a request line of at most 16 MiB, answers over-deep or broken input with an error code and never exits on a bad request.
 - An OS failure while reading or writing is reported as `could not write/read <path>: <reason>`, exit code 2, never a traceback.
-- The tool never edits the configuration of any agent.
+- `connect.py` (only `planmap setup`, only with `--write`) writes `.mcp.json`,
+  `.codex/config.toml`, `AGENTS.md`, `CLAUDE.md` and `.claude/CLAUDE.md` in the project
+  root (decision 46): shown first, no link followed, no existing line printed, and no
+  second set of rules where a file the client reads already mentions planmap. No other
+  command edits an agent's configuration, and user-level settings are never touched.
 
 ## Platforms and protocol (current state)
 
@@ -114,7 +121,8 @@ Russian words remain only as recognized input (importer, similar).
   project's root.
 - A damaged or newer `.planmap/` still counts as a project, so a call can explain.
 - Nothing is written outside `.planmap/` except the shared records of a clone's working
-  copies in its git directory: no project list, cache or settings.
+  copies in its git directory and, on `setup --write`, the files named above: no project
+  list, cache or user settings.
 - Not covered: an agent with file or shell access under the same OS user.
 
 ## Testing

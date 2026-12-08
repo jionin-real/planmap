@@ -69,7 +69,11 @@ The UI (U-01..U-03) comes after the port (decision 44).
   intermediate import format; `str.strip()` for plain lists and tables, frontmatter and blank
   lines); the order of equal tasks and which example cycle is shown follow file order and edge
   order (`depends_on` as written, then the parent); the top of a ring of parents is the one
-  before the task in the ring.
+  before the task in the ring. `str.strip()` also takes `U+000B`, `U+000C`, `U+001C`–`U+001F` and
+  `U+0085` for spaces, and the warning of `validate` rests on that. In `setup`: a repeated JSON key
+  keeps the last value, `NaN` is refused, very long numbers are refused only from Python 3.11, programs
+  are found with `shutil.which`, "mentions planmap" compares case-folded text, and an `@AGENTS.md`
+  import is found among the words of a line outside code and comments.
 - New behaviour has at least one test through the command line or MCP, so it can later
   be run against another program.
 - No Rust code, layers or abstractions are added in advance.

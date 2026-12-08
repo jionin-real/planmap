@@ -65,8 +65,8 @@ Commit hashes in this file are after the authorship rewrite.
 | P-28 | working copies of one clone see each other's claims and finished tasks (decision 45); two rules for agents: no second task list, say when planmap is unavailable | 5/M = 2.5 | P-27 | accepted | `b6bb1db`, `0238dbb`, `d298c63`, `4a87d11`, merge `2408929` |
 | P-29 | release v0.3.0: version 0.3.0 and the tag in `INSTALL.md` and `README.md` (the user's yes, 2026-12-07) | 5/S = 5 | P-28 | accepted | `c9f7e13`, merge `66b002e` |
 | P-30 | 10 000 tasks: no command grows faster than the plan on long dependency chains and deep nesting, a repeatable measurement; `search` and `overview` mark tasks of other working copies; `search` looks into `waits`; two `import` faults | 4/M = 2 | P-29 | accepted | `9f038ac`, merge `7b0c588` |
-| P-31 | `planmap setup`: connect a project in one command, preview first (decision 46); instructions and version 0.4.0 | 5/M = 2.5 | P-30 | awaiting acceptance, released together with P-32 | `6b7fa94`, `2fbd253` |
-| P-32 | before v0.4.0: one-command install from GitHub (decision 49), hand-written planmap rules in `setup`, compatibility with older plans (decision 48), the small remarks (import of tables, `(elsewhere)` in replies, `doctor` and Codex TOML, `.claude/CLAUDE.md`, Windows commands) | 5/L = 1.25 | P-31 | waiting | |
+| P-31 | `planmap setup`: connect a project in one command, preview first (decision 46); instructions and version 0.4.0 | 5/M = 2.5 | P-30 | accepted | `6b7fa94`, `2fbd253`, merge `9569d6e` |
+| P-32 | before v0.4.0: one-command install from GitHub (decision 49), hand-written planmap rules in `setup`, compatibility with older plans (decision 48), the small remarks (import of tables, `(elsewhere)` in replies, `doctor` and Codex TOML, `.claude/CLAUDE.md`, Windows commands) | 5/L = 1.25 | P-31 | accepted | `57048e2`, merge `9569d6e` |
 | U-01 | a mock-up of the local UI for approval | 3/S = 3 | P-23 | waiting | |
 | U-02 | a local server and viewing | 3/M = 1.5 | U-01 | waiting | |
 | U-03 | adding and editing | 4/M = 2 | U-02 | waiting | |
@@ -75,12 +75,15 @@ Commit hashes in this file are after the authorship rewrite.
 
 | Remark | From | To |
 |---|---|---|
-| import of plain lists and tables still drops a control character at the end of a cell; in the intermediate format a heading that is only `U+001F` counts as empty; a hand-written `waits` line ending in such a character is read without it | P-30 report | later |
+| a hand-edited description ending in a control character that counts as a space is still read without it, with no warning | P-32 report | later |
+| `setup` keeps the mode of a file it rewrites, not its group or owner | P-31 report | as is |
+| `setup` does not read `CLAUDE.local.md` or a `CLAUDE.md` above the root: planmap rules written there can be doubled | P-32 report | as is |
+| `setup --client codex` alone gives Codex no rules when Claude Code's own file has planmap rules and imports `AGENTS.md`: it says what to do by hand | P-32 acceptance | as is |
+| `doctor` reports a `.codex/config.toml` with TOML 1.1 syntax (a multi-line inline table) as unreadable; whether Codex accepts it is not checked | P-32 report | later |
+| `tests/test_growth.py` is close to its limit on macOS runners: one CI attempt failed at 8.02 against 8 and passed on rerun | P-32 report | later |
 | still quadratic outside the measured shapes: `validate` when every level of a deep nesting is `done` and repeats one unfinished dependency (4000 levels: 2.5 s), `import` of a chain of records that ends in a missing one (4000: 2 s), and by the code `cycles()` inside one large tangle | P-30 report | as is |
-| the reply of `update` and the "similar titles" lines do not mark `(elsewhere)` | P-30 report | later |
 | the shared record is written after the local change: a process killed between the two leaves the other copies unaware | P-28 report | as is |
 | on Windows, reparse points inside `.planmap/` are rejected: a plan in a cloud-synced folder may not be readable | P-05 report | P-08 |
-| installation through uv on Windows and macOS is now checked in CI from the checkout (P-13); the PowerShell and `cmd` commands from the README have not been checked | P-05 report | after v0.1.0 |
 | after `init` or the appearance of a nested `.planmap`, the client may need a restart: describe it | P-14 report | P-08 (`INSTALL.md`) |
 | in a live client, interactive mode, approval of `.mcp.json` and the dialogue with a connection through `.mcp.json` or `.codex/config.toml` have not been checked | P-06 report | P-08 |
 | on transfer, references to files outside the project are not preserved: describe that sources are copied into the project | P-07 report | P-08 |
@@ -140,6 +143,7 @@ Commit hashes in this file are after the authorship rewrite.
 - P-29, 2026-12-07: the diff is only the version, the tag in `README.md` and `INSTALL.md` and one paragraph in "Updating"; CI run 47854270793 on `c9f7e13` green in 8 jobs; 450 tests and budget exit 0 on the branch. The upgrade rehearsal with a trial tag is the implementer's.
 - Release v0.3.0, 2026-12-07 (the user's yes): the architect corrected the README "Platforms" section (`5867af6`); CI run 47856346234 on that commit green in 8 jobs, one of them after a rerun (macOS 3.14 had got no machine); annotated tag `v0.3.0` and the GitHub release pushed. Without authorization, in temporary directories: clone of the public address, install at `v0.2.0`, update by the README steps to `v0.3.0` (`--version` 0.3.0), two worktrees: `next` lists the other's claim under `elsewhere`, taking it is refused, `validate` clean, `doctor` 9 ok. Not checked: a live client, a read-only sandbox, a submodule.
 - P-30, 2026-12-07: the diff is in the allowed files; CI run 47868320183 on `9f038ac` green in 8 jobs with no failed step; 471 tests after the merge; budget exit 0, descriptions 4918 characters. Independently on 10 000 invented tasks of five shapes: every command at most 1.1 s (`validate` was 64 s on a chain and 76 s on nesting, now 0.7 s). The implementer compared only reading with the old code; the architect compared 23 000 calls of `add`, `update`, `import` and reading on 1500 random plans outside git: answers and files identical. The four small remarks are gone. Accepted deviation: a line number of 10 digits or more in `source` is a record error, not an unverified reference. Not checked: a live client, times on Windows and macOS.
+- P-31 and P-32, 2026-12-08: no change in `docs/`; CI run 48034894449 on `57048e2` green in 8 jobs (second attempt for the two macOS jobs), the README commands passed in PowerShell 7, `cmd` and 5.1 on both Windows jobs; 556 tests before and after the merge; budget exit 0. P-31 was also checked on 27 000 valid TOML files and 40 000 JSON variants: nothing broken or lost. Independently on the merged code: 17 project layouts of `setup` (no second set of rules, nothing written through a link, no existing line printed, a second run changes nothing; the Claude Code page on memory says what the report says); plans written by v0.1.0, v0.2.0 and v0.3.0 are read with no errors, reading and `setup` change no record, and the old version reads them afterwards; 400 random imports without control characters give the same answers as before; installation by the public address over an installation from a clone of v0.3.0. Not checked: a live client with the new rules, the tag v0.4.0 itself, Python 3.11.
 
 ## Later
 
