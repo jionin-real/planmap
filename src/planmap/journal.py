@@ -1,4 +1,4 @@
-"""The change journal: .planmap/journal/YYYY-MM.log, one JSON object per line (decision 34).
+"""The change journal: .planmap/journal/YYYY-MM.log, one JSON object per line.
 
 The journal is not a source of truth. Writing happens under the project lock, after the
 record itself; a failure is reported to the caller and never undoes the change. Reading

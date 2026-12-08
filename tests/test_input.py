@@ -1,4 +1,5 @@
-"""Input, reading of files and the MCP server: findings R-1, R-9, R-11, R-12, R-13, R-15, R-16, R-18, R-21."""
+"""Input, reading of files and the MCP server: rules for text, nothing lost without a word, bad files,
+bad messages, errors of the system and of memory."""
 
 import errno
 import io

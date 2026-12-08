@@ -1,6 +1,6 @@
-"""P-32: small remarks from earlier tasks, checked through the command line. All data is invented."""
+"""Control characters that would be dropped without a word, in imported text and in files written by hand,
+checked through the command line. All data is invented."""
 
-import re
 import unittest
 
 from tests.helpers import git
@@ -100,72 +100,51 @@ class HandWrittenFileTest(Project):
         self.assertIn("errors: 0, warnings: 0", self.ran("validate"))
 
 
-class ElsewhereMarkTest(Project):
-    def setUp(self):
-        super().setUp()
-        self.ran("add", "Draw the harbour map", "--id", "A", "--status", "approved")
-        git(self.root, "add", "-A")
-        git(self.root, "commit", "-qm", "plan")
-        self.other = self.base / "work/other"
-        git(self.root, "worktree", "add", "-q", str(self.other), "-b", "other")
-        done = self.cli(self.other, "update", "A", "--status", "in_progress")
-        self.assertEqual(done.returncode, 0, done.stderr)
+class DescriptionEndTest(Project):
+    def put(self, name, text):
+        (self.root / ".planmap" / name).write_bytes(text.encode())
 
-    def test_reply_of_update(self):
-        out = self.ran("update", "A", "--value", "3")
-        self.assertRegex(out, r"(?m)^updated A approved v3/\? \(elsewhere\) Draw the harbour map$")
+    def task(self, body, end="\n"):
+        text = f"---\nid: H-1\ntitle: Written by hand\nstatus: idea\n---\n{body}"
+        self.put("tasks/H-1.md", text.replace("\n", end))
 
-    def test_similar_titles(self):
-        out = self.ran("add", "Draw the harbour map", code=1)
-        self.assertRegex(out, r"(?m)^A approved \(elsewhere\) Draw the harbour map$")
+    def warning(self, record, char):
+        return (f"warning: {record}: description ends with the forbidden character U+{ord(char):04X}, "
+                "it is read without it and the next write of the file removes it\n")
 
-    def test_no_mark_without_another_copy(self):
-        self.ran("update", "A", "--status", "in_progress", "--force")
-        self.assertIsNone(re.search(r"\(elsewhere\) Draw", self.ran("update", "A", "--value", "2")))
+    def test_validate_names_the_record_and_the_character(self):
+        for char in CONTROLS:
+            for body in (f"Text{char}\n", f"Text\n{char}\n", f"Text {char} \n\n", f"{char}\n", f"Text{char}"):
+                for end in ("\n", "\r\n"):
+                    with self.subTest(body=body, end=end):
+                        self.task(body, end)
+                        before = tree(self.root / ".planmap")
+                        out = self.ran("validate")
+                        self.assertIn(self.warning("H-1", char), out)
+                        self.assertIn("errors: 0, warnings: 1", out)
+                        self.assertEqual(tree(self.root / ".planmap"), before)
 
+    def test_a_decision(self):
+        self.put("decisions/H-2.md", "---\nid: H-2\ntitle: Kept\ndate: 2026-01-05\n---\nWhy.\x85\n")
+        self.assertIn(self.warning("H-2", "\x85"), self.ran("validate"))
+        self.assertIn("warn  validate:", self.ran("doctor"))
 
-class DoctorTomlTest(Project):
-    SECRET = "invented-secret-5d1a"
+    def test_the_next_write_removes_it_as_the_warning_says(self):
+        self.task("Text\n\x1f\n", "\r\n")
+        self.assertIn("\nText\n", self.ran("get", "H-1"))
+        self.ran("update", "H-1", "--value", "3")
+        written = (self.root / ".planmap/tasks/H-1.md").read_bytes()
+        self.assertTrue(written.endswith(b"---\nText\n"), written)
+        self.assertIn("errors: 0, warnings: 0", self.ran("validate"))
 
-    def doctor(self, text, code=0):
-        (self.root / ".codex").mkdir(exist_ok=True)
-        (self.root / ".codex/config.toml").write_bytes(text.encode())
-        out = self.ran("doctor", code=code)
-        self.assertNotIn(self.SECRET, out)
-        self.assertNotIn("Traceback", out)
-        return out.split(".codex/config.toml: ", 1)[1].split("\n")[0]
-
-    def test_every_way_of_writing_the_entry(self):
-        env = f'env = {{ KEY = "{self.SECRET}" }}'
-        for text in (
-            f'[mcp_servers.planmap]\ncommand = "planmap"\nargs = ["mcp"]\n{env}\n',
-            'mcp_servers.planmap.command = "planmap"\nmcp_servers.planmap.args = ["mcp"]\n',
-            '[mcp_servers]\nplanmap = { command = "planmap", args = ["mcp"] }\n',
-            '[mcp_servers]\nplanmap.command = "planmap"\nplanmap.args = ["mcp"]\n',
-            f'mcp_servers = {{ planmap = {{ command = "planmap", args = ["mcp"] }}, '
-            f'k = {{ command = "{self.SECRET}" }} }}\n',
-            "[mcp_servers.'planmap']\ncommand = '''planmap'''\nargs = [\n  'mcp',  # yes\n]\n",
-        ):
-            with self.subTest(text[:50]):
-                self.assertIn("planmap is connected ('planmap mcp')", self.doctor(text))
-
-    def test_other_servers_only(self):
-        for text in (f'[mcp_servers.other]\ncommand = "{self.SECRET}"\n', f'mcp_servers = "{self.SECRET}"\n',
-                     f'[[mcp_servers]]\nname = "{self.SECRET}"\n',
-                     f'[a]\nb = """\n[mcp_servers.planmap]\n{self.SECRET}"""\n'):
-            with self.subTest(text[:40]):
-                self.assertIn("no planmap server", self.doctor(text))
-
-    def test_unusable(self):
-        for text, says in (
-            (f'key = "{self.SECRET}\n', "not valid TOML at line 1"),
-            (f'mcp_servers.planmap = "{self.SECRET}"\n', "no string 'command'"),
-            (f'mcp_servers.planmap.args = ["{self.SECRET}"]\n', "no string 'command'"),
-            ('mcp_servers.planmap = { command = "planmap", args = [1] }\n', "list of strings 'args'"),
-            ("a = " + "[" * 5000, "not valid TOML"),
-        ):
-            with self.subTest(says):
-                self.assertIn(says, self.doctor(text, code=1))
+    def test_in_the_middle_or_an_ordinary_space_at_the_end(self):
+        for body in ("One\x1ftwo\n", "One\x0c\ntwo\n", "\x0bText\n", "Text \t\u00a0\u3000\n\n", ""):
+            with self.subTest(body=body):
+                self.task(body)
+                self.assertIn("errors: 0, warnings: 0", self.ran("validate"))
+        self.task("One\x1ftwo\n")
+        self.ran("update", "H-1", "--value", "3")
+        self.assertTrue((self.root / ".planmap/tasks/H-1.md").read_bytes().endswith(b"---\nOne\x1ftwo\n"))
 
 
 if __name__ == "__main__":

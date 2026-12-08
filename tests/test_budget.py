@@ -1,4 +1,4 @@
-"""Acceptance (decision 33): on 500 tasks the tools cost a small share of reading the whole plan as text.
+"""Acceptance: on 500 tasks the tools cost a small share of reading the whole plan as text.
 
 No hard number of tokens: descriptions, `next`, `search` and the default `overview` together
 must stay within RATIO_LIMIT of the text of all task and decision files, by the pessimistic estimate.

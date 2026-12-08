@@ -3,10 +3,12 @@ All data is invented."""
 
 import contextlib
 import io
+import re
 import unittest
 
-from tests.helpers import ProjectCase, store
+from tests.helpers import ProjectCase, git, store
 from tests.test_shared import Copies
+from tests.test_stray_characters import Project
 
 from planmap import query, server
 from planmap.cli import main
@@ -172,6 +174,30 @@ class ElsewhereMarkTest(Copies):
         self.record_path(self.a, "T-1").write_text("broken\n", encoding="utf-8")
         for arguments in (("search", "T-1"), ("overview",), ("overview", "--section", "progress")):
             self.assertIn("WARNING: damaged record of another working copy skipped", self.ok(self.b, *arguments))
+
+
+class ElsewhereMarkInRepliesTest(Project):
+    def setUp(self):
+        super().setUp()
+        self.ran("add", "Draw the harbour map", "--id", "A", "--status", "approved")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", "plan")
+        self.other = self.base / "work/other"
+        git(self.root, "worktree", "add", "-q", str(self.other), "-b", "other")
+        done = self.cli(self.other, "update", "A", "--status", "in_progress")
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_reply_of_update(self):
+        out = self.ran("update", "A", "--value", "3")
+        self.assertRegex(out, r"(?m)^updated A approved v3/\? \(elsewhere\) Draw the harbour map$")
+
+    def test_similar_titles(self):
+        out = self.ran("add", "Draw the harbour map", code=1)
+        self.assertRegex(out, r"(?m)^A approved \(elsewhere\) Draw the harbour map$")
+
+    def test_no_mark_without_another_copy(self):
+        self.ran("update", "A", "--status", "in_progress", "--force")
+        self.assertIsNone(re.search(r"\(elsewhere\) Draw", self.ran("update", "A", "--value", "2")))
 
 
 class OutsideGitMarkTest(ProjectCase):

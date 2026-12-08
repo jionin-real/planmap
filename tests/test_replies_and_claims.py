@@ -1,4 +1,5 @@
-"""Fixes of task P-24. All data is invented."""
+"""What `update` warns about, titles that look like marks, the hints of the command line, claims left without
+work in progress. All data is invented."""
 
 import contextlib
 import io

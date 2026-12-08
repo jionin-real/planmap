@@ -1,4 +1,4 @@
-"""`overview section=progress` (decisions 33, 35). Every number here is counted by hand; all data is invented."""
+"""`overview section=progress`. Every number here is counted by hand; all data is invented."""
 
 import datetime as dt
 import json

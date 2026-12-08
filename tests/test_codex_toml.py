@@ -1,10 +1,9 @@
-"""P-33: TOML 1.1 in .codex/config.toml and the character dropped at the end of a description,
-checked through the command line. All files, servers and keys here are invented."""
+"""Reading .codex/config.toml, TOML 1.1 included: `setup` and `doctor` through the command line.
+All files, servers and keys here are invented."""
 
 import unittest
 
-from tests.test_isolation import tree
-from tests.test_p32 import CONTROLS, Project
+from tests.test_stray_characters import Project
 from tests.test_setup import SECRET, SECTION, Setup
 
 from planmap import tomlread
@@ -80,51 +79,48 @@ class Toml11ValuesTest(unittest.TestCase):
                                  "t": {"a": {"b": "c"}, "d": {}}})
 
 
-class DescriptionEndTest(Project):
-    def put(self, name, text):
-        (self.root / ".planmap" / name).write_bytes(text.encode())
+class DoctorTomlTest(Project):
+    SECRET = "invented-secret-5d1a"
 
-    def task(self, body, end="\n"):
-        text = f"---\nid: H-1\ntitle: Written by hand\nstatus: idea\n---\n{body}"
-        self.put("tasks/H-1.md", text.replace("\n", end))
+    def doctor(self, text, code=0):
+        (self.root / ".codex").mkdir(exist_ok=True)
+        (self.root / ".codex/config.toml").write_bytes(text.encode())
+        out = self.ran("doctor", code=code)
+        self.assertNotIn(self.SECRET, out)
+        self.assertNotIn("Traceback", out)
+        return out.split(".codex/config.toml: ", 1)[1].split("\n")[0]
 
-    def warning(self, record, char):
-        return (f"warning: {record}: description ends with the forbidden character U+{ord(char):04X}, "
-                "it is read without it and the next write of the file removes it\n")
+    def test_every_way_of_writing_the_entry(self):
+        env = f'env = {{ KEY = "{self.SECRET}" }}'
+        for text in (
+            f'[mcp_servers.planmap]\ncommand = "planmap"\nargs = ["mcp"]\n{env}\n',
+            'mcp_servers.planmap.command = "planmap"\nmcp_servers.planmap.args = ["mcp"]\n',
+            '[mcp_servers]\nplanmap = { command = "planmap", args = ["mcp"] }\n',
+            '[mcp_servers]\nplanmap.command = "planmap"\nplanmap.args = ["mcp"]\n',
+            f'mcp_servers = {{ planmap = {{ command = "planmap", args = ["mcp"] }}, '
+            f'k = {{ command = "{self.SECRET}" }} }}\n',
+            "[mcp_servers.'planmap']\ncommand = '''planmap'''\nargs = [\n  'mcp',  # yes\n]\n",
+        ):
+            with self.subTest(text[:50]):
+                self.assertIn("planmap is connected ('planmap mcp')", self.doctor(text))
 
-    def test_validate_names_the_record_and_the_character(self):
-        for char in CONTROLS:
-            for body in (f"Text{char}\n", f"Text\n{char}\n", f"Text {char} \n\n", f"{char}\n", f"Text{char}"):
-                for end in ("\n", "\r\n"):
-                    with self.subTest(body=body, end=end):
-                        self.task(body, end)
-                        before = tree(self.root / ".planmap")
-                        out = self.ran("validate")
-                        self.assertIn(self.warning("H-1", char), out)
-                        self.assertIn("errors: 0, warnings: 1", out)
-                        self.assertEqual(tree(self.root / ".planmap"), before)
+    def test_other_servers_only(self):
+        for text in (f'[mcp_servers.other]\ncommand = "{self.SECRET}"\n', f'mcp_servers = "{self.SECRET}"\n',
+                     f'[[mcp_servers]]\nname = "{self.SECRET}"\n',
+                     f'[a]\nb = """\n[mcp_servers.planmap]\n{self.SECRET}"""\n'):
+            with self.subTest(text[:40]):
+                self.assertIn("no planmap server", self.doctor(text))
 
-    def test_a_decision(self):
-        self.put("decisions/H-2.md", "---\nid: H-2\ntitle: Kept\ndate: 2026-01-05\n---\nWhy.\x85\n")
-        self.assertIn(self.warning("H-2", "\x85"), self.ran("validate"))
-        self.assertIn("warn  validate:", self.ran("doctor"))
-
-    def test_the_next_write_removes_it_as_the_warning_says(self):
-        self.task("Text\n\x1f\n", "\r\n")
-        self.assertIn("\nText\n", self.ran("get", "H-1"))
-        self.ran("update", "H-1", "--value", "3")
-        written = (self.root / ".planmap/tasks/H-1.md").read_bytes()
-        self.assertTrue(written.endswith(b"---\nText\n"), written)
-        self.assertIn("errors: 0, warnings: 0", self.ran("validate"))
-
-    def test_in_the_middle_or_an_ordinary_space_at_the_end(self):
-        for body in ("One\x1ftwo\n", "One\x0c\ntwo\n", "\x0bText\n", "Text \t\u00a0\u3000\n\n", ""):
-            with self.subTest(body=body):
-                self.task(body)
-                self.assertIn("errors: 0, warnings: 0", self.ran("validate"))
-        self.task("One\x1ftwo\n")
-        self.ran("update", "H-1", "--value", "3")
-        self.assertTrue((self.root / ".planmap/tasks/H-1.md").read_bytes().endswith(b"---\nOne\x1ftwo\n"))
+    def test_unusable(self):
+        for text, says in (
+            (f'key = "{self.SECRET}\n', "not valid TOML at line 1"),
+            (f'mcp_servers.planmap = "{self.SECRET}"\n', "no string 'command'"),
+            (f'mcp_servers.planmap.args = ["{self.SECRET}"]\n', "no string 'command'"),
+            ('mcp_servers.planmap = { command = "planmap", args = [1] }\n', "list of strings 'args'"),
+            ("a = " + "[" * 5000, "not valid TOML"),
+        ):
+            with self.subTest(says):
+                self.assertIn(says, self.doctor(text, code=1))
 
 
 if __name__ == "__main__":

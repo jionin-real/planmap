@@ -5,7 +5,7 @@ instructions, the default answers of `next`, `search` and `overview`, and the te
 task and decision file (what an ordinary plan.md would be). No tokenizer for Claude is
 available offline, so characters are counted exactly and tokens are estimated with two
 rates. The test of the exit code is the ratio, by the pessimistic rate; the absolute
-numbers are for reference (decision 33).
+numbers are for reference.
 
     python3 tools/measure.py [--tasks 500] [--keep DIR] [--dump FILE]
 

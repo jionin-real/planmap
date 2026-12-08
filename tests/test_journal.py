@@ -1,4 +1,4 @@
-"""The change journal (decision 34). All data is invented."""
+"""The change journal. All data is invented."""
 
 import datetime as dt
 import errno

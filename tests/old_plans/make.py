@@ -1,4 +1,4 @@
-"""Makes the plans of the released versions that tests/test_compat.py reads (decision 48).
+"""Makes the plans of the released versions that tests/test_compat.py reads.
 
     python3 tests/old_plans/make.py v0.1.0 v0.2.0 v0.3.0
 
