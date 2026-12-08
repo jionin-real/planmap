@@ -85,7 +85,7 @@ Russian words remain only as recognized input (importer, similar).
 - An OS failure while reading or writing is reported as `could not write/read <path>: <reason>`, exit code 2, never a traceback.
 - `connect.py` (only `planmap setup`, only with `--write`) writes `.mcp.json`,
   `.codex/config.toml`, `AGENTS.md`, `CLAUDE.md` and `.claude/CLAUDE.md` in the project
-  root (decision 46): shown first, no link followed, no existing line printed, and no
+  root: shown first, no link followed, no existing line printed, and no
   second set of rules where a file the client reads already mentions planmap. No other
   command edits an agent's configuration, and user-level settings are never touched.
 
@@ -105,7 +105,7 @@ Russian words remain only as recognized input (importer, similar).
   root, or from `planmap mcp --root`. No `PLANMAP_ROOT`: a variable set in a shell
   profile would point agents of every project at one plan. Client variables such as
   `CLAUDE_PROJECT_DIR` are not read: both checked clients start the server in the
-  folder they were launched from (measurements: [research.md](research.md)).
+  folder they were launched from (measurements: [research.md](internal/research.md)).
 
 ## Isolation
 
@@ -129,6 +129,6 @@ Russian words remain only as recognized input (importer, similar).
 
 `unittest` only; fixtures are invented. `tools/measure.py` builds 500 invented tasks
 and estimates tokens from character counts (not a real tokenizer);
-`tests/test_budget.py` enforces the pessimistic estimate, and a separate limit of 1500 for the default `overview`. The real numbers (measured once with `claude -p` on invented data) are in [vision.md](vision.md).
+`tests/test_budget.py` enforces the pessimistic estimate, and a separate limit of 1500 for the default `overview`. The real numbers (measured once with `claude -p` on invented data) are in [vision.md](internal/vision.md).
 CI runs the tests, the budget and `tools/smoke.py` (clean install and a run of the
 installed program) on three systems.
