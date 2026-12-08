@@ -147,6 +147,18 @@ Commit hashes in this file are after the authorship rewrite.
 - P-31 and P-32, 2026-12-08: no change in `docs/`; CI run 48034894449 on `57048e2` green in 8 jobs (second attempt for the two macOS jobs), the README commands passed in PowerShell 7, `cmd` and 5.1 on both Windows jobs; 556 tests before and after the merge; budget exit 0. P-31 was also checked on 27 000 valid TOML files and 40 000 JSON variants: nothing broken or lost. Independently on the merged code: 17 project layouts of `setup` (no second set of rules, nothing written through a link, no existing line printed, a second run changes nothing; the Claude Code page on memory says what the report says); plans written by v0.1.0, v0.2.0 and v0.3.0 are read with no errors, reading and `setup` change no record, and the old version reads them afterwards; 400 random imports without control characters give the same answers as before; installation by the public address over an installation from a clone of v0.3.0. Not checked: a live client with the new rules, the tag v0.4.0 itself, Python 3.11.
 - Release v0.4.0, 2026-12-08 (the user's yes): tag on `58ee920`, GitHub release published; CI run 48043770293 green in 8 jobs after one rerun of macOS 3.14 (the growth test). Checked by the public address in temporary directories: installing v0.4.0 over v0.3.0, the old plan validates, `setup --write` gives 9 ok, a second run changes nothing. Not on PyPI (decision 49).
 
+## v1.0.0
+
+All of these before the release (decision 50). State on 2026-12-08:
+
+| Condition | State |
+|---|---|
+| 4 weeks of real use with no change of the format or the six tools; not before early January 2027 | started with v0.4.0; P-33 does not restart it |
+| no open remark about wrong or lost data | one: a character dropped at the end of a hand-edited description (P-33) |
+| tried with live agents on Windows and on macOS | no |
+| at least one other person installed and set it up by the README without help | no |
+| the README says what is promised not to break, exit codes included | no; the outline is decision 50 |
+
 ## Later
 
 - Port to Rust, piece by piece, with the Python version as the reference (decision 43). Not before the conditions in [rust.md](rust.md).
