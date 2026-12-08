@@ -525,15 +525,22 @@ def _apply(root: Path, create_plan: bool, changes: list[Change]) -> None:
 
 
 def _temporary(path: Path, change: Change) -> Path:
+    """The new text beside the file. A copy of an existing file is never more open than the file.
+
+    Its text may hold keys, and a killed process leaves it behind: it is made for the owner
+    alone and gets the mode of the file only when written.
+    """
+    kept = stat.S_IMODE(os.lstat(path).st_mode) if change.existed else None
     temp = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
-    handle = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o644)
+    handle = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0),
+                     0o644 if kept is None else kept & 0o600)
     try:
         with os.fdopen(handle, "wb") as stream:
             stream.write(change.new)
             stream.flush()
             os.fsync(stream.fileno())
-        if change.existed:
-            os.chmod(temp, stat.S_IMODE(os.lstat(path).st_mode))
+        if kept is not None:
+            os.chmod(temp, kept)
     except BaseException:
         with contextlib.suppress(OSError):
             osfiles.unlink(temp)

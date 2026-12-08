@@ -5,6 +5,7 @@ import os
 import stat
 import sys
 import unittest
+from unittest import mock
 
 try:
     import tomllib
@@ -420,6 +421,47 @@ class RefusalTest(Setup):
         self.write("--client", "cli")
         self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
         self.assertEqual([p.name for p in self.root.iterdir() if p.name.endswith(".tmp")], [])
+
+    @unittest.skipIf(WINDOWS, "POSIX file modes")
+    def test_a_temporary_copy_is_never_more_open_than_the_file(self):
+        """The mode is looked at while the text is being written: a killed process leaves it so."""
+        names = (".mcp.json", ".codex/config.toml", "AGENTS.md")
+        seen = []  # (mode while writing, the bytes)
+        fdopen = os.fdopen
+
+        def watched(handle, mode="r", *arguments, **keywords):
+            stream = fdopen(handle, mode, *arguments, **keywords)
+            if mode == "wb":
+                write = stream.write
+
+                def record(data):
+                    seen.append((stat.S_IMODE(os.fstat(handle).st_mode), bytes(data)))
+                    return write(data)
+
+                stream.write = record
+            return stream
+
+        self.addCleanup(os.umask, os.umask(0))  # nothing hides a mode that is too wide
+        for original in (0o600, 0o664):
+            with self.subTest(oct(original)):
+                for name, text in zip(names, ('{"x": 1}\n', "x = 1\n", "# mine\n")):
+                    self.put(name, text).chmod(original)
+                seen.clear()
+                with mock.patch.object(os, "fdopen", watched):
+                    connect.run(self.root, ["claude", "codex"], True)
+                copies = [mode for mode, data in seen if not data.startswith(b"@AGENTS")]  # a new CLAUDE.md
+                self.assertEqual(len(copies), len(names), seen)
+                for mode in copies:
+                    self.assertEqual(mode & ~original, 0, oct(mode))
+                for name in names:
+                    self.assertEqual(stat.S_IMODE((self.root / name).stat().st_mode), original, name)
+
+    @unittest.skipIf(WINDOWS, "POSIX file modes")
+    def test_the_mode_of_a_new_file(self):
+        self.addCleanup(os.umask, os.umask(0o022))
+        self.write("--client", "claude", "codex")
+        for name in (".mcp.json", ".codex/config.toml", "CLAUDE.md", "AGENTS.md"):
+            self.assertEqual(stat.S_IMODE((self.root / name).stat().st_mode), 0o644, name)
 
     def test_a_newer_plan_is_left_alone(self):
         self.put(".planmap/format", "99\n")
