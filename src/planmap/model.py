@@ -37,6 +37,8 @@ def mark_refused(text: str) -> str:
 
 
 _REFUSED_BODY = re.compile(f"[\x00-\x08\x0b-\x1f{_REFUSED}]")
+# Forbidden characters that str.strip() takes for spaces: reading a file drops them at the edge of a value.
+_DROPPED = re.compile("[\x0b\x0c\x1c-\x1f\x85]")
 _LINE_BREAKS = re.compile("[\u2028\u2029]")
 DEVICE_NAMES = frozenset(  # Windows opens a device instead of such a file, extension or not
     ["con", "prn", "aux", "nul", *(f"{port}{n}" for port in ("com", "lpt") for n in range(10))]
@@ -223,6 +225,7 @@ class Task:
     body: str = ""
     extra: list[str] = field(default_factory=list)
     rev: str = ""
+    trimmed: tuple[tuple[str, str], ...] = ()  # (field, character) that reading the file dropped
 
     @property
     def roi(self) -> float | None:
@@ -240,6 +243,7 @@ class Decision:
     extra: list[str] = field(default_factory=list)
     rev: str = ""
     source: list[str] = field(default_factory=list)
+    trimmed: tuple[tuple[str, str], ...] = ()  # as for a task
 
 
 def _read_entries(text: str, known: tuple[str, ...]):
@@ -262,6 +266,17 @@ def _read_entries(text: str, known: tuple[str, ...]):
     while extra and not extra[-1].strip():
         extra.pop()
     return values, extra, body
+
+
+def _trimmed(values) -> tuple[tuple[str, str], ...]:
+    """Call after the record has been read: a forbidden character that is still there was refused."""
+    found = []
+    for key, (inline, block) in values.items():
+        lines = [inline, *(line for line in block if not line.lstrip().startswith("#"))]
+        match = _DROPPED.search("\n".join(lines))
+        if match:
+            found.append((key, match.group()))
+    return tuple(found)
 
 
 def _scalar(values, key: str) -> str | None:
@@ -312,6 +327,7 @@ def parse_task(text: str) -> Task:
         task.source = _read_source(values)
         if "checks" in values:
             task.checks = [_parse_check(pairs) for pairs in fm.decode_maps(*values["checks"])]
+        task.trimmed = _trimmed(values)
     except ParseError:
         raise
     except PlanmapError as error:
@@ -393,6 +409,7 @@ def parse_decision(text: str) -> Decision:
             body=body,
             extra=extra,
             source=_read_source(values),
+            trimmed=_trimmed(values),
         )
     except ParseError:
         raise

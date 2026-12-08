@@ -79,8 +79,29 @@ class PlaceholderTest(unittest.TestCase):
 class VersionTest(unittest.TestCase):
     def test_package_and_install_instructions_name_the_same_version(self):
         self.assertIn(f'\nversion = "{__version__}"\n', read("pyproject.toml"))
+        address = "git+https://github.com/jionin-real/planmap@"
         for name in ("INSTALL.md", "README.md"):
-            self.assertEqual(re.findall(r"checkout (v[\d.]+)", read(name)), [f"v{__version__}"], name)
+            text = read(name)
+            # The main way and the spare one from a clone name the same tag; only an update leaves it open.
+            self.assertEqual(re.findall(r"checkout (v[\d.]+)", text), [f"v{__version__}"], name)
+            self.assertEqual(re.findall(re.escape(address) + r"(v[\d.]+)", text), [f"v{__version__}"], name)
+            self.assertIn(f"uv tool install --reinstall {address}vX.Y.Z\n", text, name)
+            self.assertIn("planmap is not on PyPI", text, name)
+            self.assertLess(text.index(f"uv tool install {address}"), text.index("git clone"), name)
+
+
+class WindowsCommandsTest(unittest.TestCase):
+    """The commands the README gives for Windows shells are run by CI as they are written."""
+
+    def test_the_workflow_runs_them(self):
+        readme, workflow = read("README.md"), read(".github/workflows/test.yml")
+        for command in ('$env:PLANMAP_ACTOR = "anna"', "set PLANMAP_ACTOR=anna",
+                        "--append - < notes.md", "Get-Content -Raw -Encoding utf8 notes.md | planmap update",
+                        '--id-pattern "\\bPRJ-\\d+\\b"'):
+            self.assertIn(command, readme)
+            self.assertIn(command, workflow)
+        self.assertIn("rmdir /s /q .planmap", read("INSTALL.md"))
+        self.assertIn("rmdir /s /q .planmap", workflow)
 
 
 class DocsLanguageTest(unittest.TestCase):

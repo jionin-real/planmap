@@ -37,6 +37,11 @@ def validate(project: Project) -> tuple[Snapshot, list[str], list[str]]:
                 warnings.append(f"{task.id}: done, but has unfinished child tasks")
 
     errors.extend(f"cycle: {' -> '.join(cycle)}" for cycle in graph.cycles())
+    for record in (*(snapshot.tasks[k] for k in sorted(snapshot.tasks)),
+                   *(snapshot.decisions[k] for k in sorted(snapshot.decisions))):
+        warnings.extend(
+            f"{record.id}: {name} has the forbidden character U+{ord(char):04X} at an edge, it is read "
+            "without it; remove it from the file" for name, char in record.trimmed)
     warnings.extend(
         f"{p.path}: unreadable claim, counts as free: {p.message}" for p in snapshot.claim_problems)
     for name in sorted(snapshot.claims):

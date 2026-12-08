@@ -20,11 +20,29 @@ uv --version
 python3 --version
 ```
 
-planmap needs Python 3.10 or newer. If `python3` is missing or older, uv can provide Python itself; say so to the user instead of installing Python another way. If `uv` is missing, stop and ask the user to install it from <https://docs.astral.sh/uv/>.
+```bash
+git --version
+```
+
+planmap needs Python 3.10 or newer. If `python3` is missing or older, uv can provide Python itself; say so to the user instead of installing Python another way. If `uv` or `git` is missing, stop and ask the user to install it (uv: <https://docs.astral.sh/uv/>).
 
 ## 2. Install the program
 
-The program is installed once per user and connected separately in each project. Get the source:
+The program is installed once per user and connected separately in each project. It is installed from the release tag of the repository, which needs git:
+
+```bash
+uv tool install git+https://github.com/jionin-real/planmap@v0.4.0
+```
+
+planmap is not on PyPI: do not install a package of that name from there.
+
+To update an installation, or to move one made from a clone to this way, use the tag of the newest release in place of `vX.Y.Z` (see also the README, section "Updating"):
+
+```bash
+uv tool install --reinstall git+https://github.com/jionin-real/planmap@vX.Y.Z
+```
+
+Spare way, from a clone: only if the command above fails or the user gave you a clone.
 
 ```bash
 git clone https://github.com/jionin-real/planmap planmap
@@ -38,7 +56,7 @@ git -C planmap checkout v0.4.0
 uv tool install ./planmap
 ```
 
-If the user already has a clone, skip the `git clone` and `git -C planmap checkout` commands. If the user gave you a path to a local clone instead of an address, use that path in place of `planmap` in the checkout and install commands and change nothing else in the steps. To update an earlier installation, follow the README, section "Updating", instead.
+If the user already has a clone, skip the `git clone` and `git -C planmap checkout` commands. If the user gave you a path to a local clone instead of an address, use that path in place of `planmap` in the checkout and install commands and change nothing else in the steps.
 
 ```bash
 planmap --version
@@ -62,7 +80,7 @@ Show the user the whole output and wait for a clear yes. Then run the same comma
 planmap setup --client claude codex --write
 ```
 
-It creates `.planmap/`, writes the connection of each client (`.mcp.json` for Claude Code, `.codex/config.toml` for Codex) and the rules block for agents (`CLAUDE.md`, `AGENTS.md`), all inside the project. It does not read or change user settings and starts no client. It is refused in the home directory and above. Pass on to the user every line that starts with `Not written` or `Left as is`, and the list "Left to do by hand". Tell the user to commit `.planmap/` and the changed files together with the code.
+It creates `.planmap/`, writes the connection of each client (`.mcp.json` for Claude Code, `.codex/config.toml` for Codex) and the rules block for agents (`CLAUDE.md` or `.claude/CLAUDE.md`, `AGENTS.md`), all inside the project. Where a rules file already mentions planmap without the marker lines, it adds no second block and says what to do by hand. It does not read or change user settings and starts no client. It is refused in the home directory and above. Pass on to the user every line that starts with `Not written` or `Left as is`, and the list "Left to do by hand". Tell the user to commit `.planmap/` and the changed files together with the code.
 
 If the command refuses (exit code 2), nothing was changed: report its message. Do not edit the files yourself to get past it.
 
@@ -201,4 +219,4 @@ rm -r .planmap
 
 `git rm` may leave ignored files (`.lock`, `claims/`); then delete the rest of the folder by hand with the `rm -r .planmap` command above.
 
-Also remove the planmap block, with its two marker lines, from `AGENTS.md` or `CLAUDE.md` (and the line `@AGENTS.md` from `CLAUDE.md` if `setup` created that file only for it).
+Also remove the planmap block, with its two marker lines, from `AGENTS.md`, `CLAUDE.md` or `.claude/CLAUDE.md` (and the line `@AGENTS.md` from `CLAUDE.md` if `setup` created that file only for it).

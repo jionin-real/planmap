@@ -1,7 +1,7 @@
 """`planmap setup`: connect a project, showing every change before it is made.
 
 The one command that writes the client files in the project root: `.mcp.json`,
-`.codex/config.toml`, `AGENTS.md` and `CLAUDE.md`. It never follows a link, never prints a
+`.codex/config.toml`, `AGENTS.md`, `CLAUDE.md` and `.claude/CLAUDE.md`. It never follows a link, never prints a
 line or value that was in those files before, starts no program and reads nothing of the
 user's own settings. Everything is read and judged before the first write.
 """
@@ -24,10 +24,10 @@ from .errors import PlanmapError
 CLIENTS = ("claude", "codex", "cli")
 MAX_BYTES = doctor.MAX_CONFIG_BYTES
 AGENTS, CLAUDE, MCP_JSON, CODEX_TOML = "AGENTS.md", "CLAUDE.md", ".mcp.json", ".codex/config.toml"
+DOT_CLAUDE = ".claude/CLAUDE.md"
 
 START = "<!-- planmap:rules start -->"
 END = "<!-- planmap:rules end -->"
-HEADING = "## Development plan (planmap)"
 
 MCP_RULES = """## Development plan (planmap)
 
@@ -73,7 +73,9 @@ BOTH_LINE = ("- Without the planmap tools, use the `planmap` commands of the sam
              "`planmap <command> --help`) and set a name before changes: `PLANMAP_ACTOR=<name> planmap update ...`.\n")
 
 _ACTOR = re.compile(r"""PLANMAP_ACTOR=("[^"`\n]*"|'[^'`\n]*'|[^\s`]+) planmap update""")
-_IMPORT = ("@AGENTS.md", "@./AGENTS.md")
+# How each of Claude Code's own files writes AGENTS.md of the root: a path is relative to the file.
+_IMPORTS = {CLAUDE: ("@AGENTS.md", "@./AGENTS.md"), DOT_CLAUDE: ("@../AGENTS.md",)}
+_LINKED_AS_TEXT = {CLAUDE: "AGENTS.md", DOT_CLAUDE: "../AGENTS.md"}
 
 MCP_ENTRY = {"type": "stdio", "command": "planmap", "args": ["mcp"], "env": {}}
 TOML_SECTION = '[mcp_servers.planmap]\ncommand = "planmap"\nargs = ["mcp"]\n'
@@ -406,49 +408,134 @@ def _bare(line: str) -> str:
     return line.removeprefix("\ufeff").strip()
 
 
-def _holds_block(file: _File) -> bool:
-    return file.data is not None and any(_bare(line) in (START, HEADING) for line in _lines(file.text))
+def _marked(file: _File) -> bool:
+    return file.data is not None and any(_bare(line) in (START, END) for line in _lines(file.text))
 
 
-def _link_to_agents(root: Path) -> bool:
-    """Is CLAUDE.md a link to AGENTS.md of the same folder? Only the link's own text is read."""
+def _mentions(file: _File) -> bool:
+    return file.data is not None and "planmap" in file.text.casefold()
+
+
+def _imports_agents(file: _File) -> bool:
+    """Has the text an import of the root's AGENTS.md? Code and comments are not read as imports."""
+    if file.data is None:
+        return False
+    fence = False
+    for line in _lines(re.sub(r"<!--.*?-->", " ", file.text, flags=re.S)):
+        bare = _bare(line)
+        if bare.startswith(("```", "~~~")):
+            fence = not fence
+        elif not fence and any(word in _IMPORTS[file.name] for word in re.sub(r"`[^`]*`", " ", bare).split()):
+            return True
+    return False
+
+
+def _stands_for_agents(root: Path, file: _File) -> bool:
+    """Is the file a link to AGENTS.md of the root? Only the link's own text is read."""
+    if not file.link:
+        # Git without symbolic links checks a link out as a file holding the target's path.
+        return file.data is not None and _bare(file.text) == _LINKED_AS_TEXT[file.name]
+    if file.path.parent != root and osfiles.is_link(file.path.parent):
+        return False
     try:
-        target = os.readlink(root / CLAUDE)
+        target = os.readlink(file.path)
     except (OSError, ValueError):
         return False
     target = target.removeprefix("\\\\?\\")
     wanted = os.path.normcase(os.path.join(root, AGENTS))
-    return os.path.normcase(os.path.normpath(os.path.join(root, target))) == wanted
+    return os.path.normcase(os.path.normpath(os.path.join(file.path.parent, target))) == wanted
+
+
+def _claude_file(root: Path, name: str, chosen: bool) -> _File:
+    """One of Claude Code's own rules files. With Claude not chosen, one that cannot be read is passed over."""
+    path = root.joinpath(*name.split("/"))
+    # Nothing there, `.claude` being absent, a file or a linked folder without it. Never created.
+    if not os.path.lexists(path):
+        return _File(name, path)
+    try:
+        return _look(root, name)
+    except PlanmapError:
+        if chosen:
+            raise
+        return _File(name, path)
 
 
 def _plan_rules(plan: Plan, root: Path, clients: list[str]) -> None:
-    wanted: dict[str, set[str]] = {}
-    files: dict[str, _File] = {}
-    if "claude" in clients:
-        claude = files[CLAUDE] = _look(root, CLAUDE)
-        target = CLAUDE
-        if claude.link:
-            if _link_to_agents(root):
-                target = AGENTS
-        elif claude.data is not None:
-            written = [_bare(line) for line in _lines(claude.text)]
-            # Git without symbolic links checks a link out as a file holding the target's name.
-            if _bare(claude.text) == AGENTS or (not _holds_block(claude) and any(w in _IMPORT for w in written)):
-                target = AGENTS
-        elif osfiles.is_link(root / AGENTS):
-            target = AGENTS  # nothing is written through a link, and no CLAUDE.md is made to hide it
-        elif os.path.lexists(root / AGENTS):
-            # A new CLAUDE.md would hide AGENTS.md from Claude Code, so it imports it.
-            plan.changes.append(_change(claude, "@AGENTS.md\n", "create", "@AGENTS.md\n"))
-            target = AGENTS
-        wanted.setdefault(target, set()).add("mcp")
-    for client, variant in (("codex", "mcp"), ("cli", "cli")):
-        if client in clients:
+    """Where the rules block goes, so that every chosen client reads one set of rules.
+
+    Claude Code reads CLAUDE.md and .claude/CLAUDE.md, and AGENTS.md if one of them imports
+    it or there is neither. A block with marker lines is kept up to date where it is; rules
+    written by hand, which only name planmap, are left alone.
+    """
+    claude = "claude" in clients
+    own: dict[str, _File] = {}  # Claude Code's files with a text of their own
+    shared = False              # Claude Code reads AGENTS.md
+    for name in (CLAUDE, DOT_CLAUDE):
+        file = _claude_file(root, name, claude)
+        if _stands_for_agents(root, file):
+            shared = True
+        elif file.link or file.data is not None:
+            own[name] = file
+            shared = shared or _imports_agents(file)
+    if claude and not own and not shared and os.path.lexists(root / AGENTS):
+        shared = True
+        # A new CLAUDE.md would hide AGENTS.md from Claude Code, so it imports it.
+        # Nothing is written through a link, and no CLAUDE.md is made to hide it.
+        if not osfiles.is_link(root / AGENTS):
+            plan.changes.append(_change(_look(root, CLAUDE), "@AGENTS.md\n", "create", "@AGENTS.md\n"))
+
+    others = [variant for client, variant in (("codex", "mcp"), ("cli", "cli")) if client in clients]
+    agents = _look(root, AGENTS) if others or (claude and shared) else None
+    files = {**own, **({AGENTS: agents} if agents else {})}
+    wanted: dict[str, set[str]] = {}  # file -> variants of the block to put or keep there
+    kept: dict[str, set[str]] = {}    # file whose rules stay as they are -> variants not written
+    instead: set[str] = set()         # variants kept out of AGENTS.md by rules in a file of Claude Code
+    # Such rules matter to the other clients too when Claude Code reads AGENTS.md.
+    beside = next((f for f in own.values() if shared and (_marked(f) or _mentions(f))), None)
+
+    if claude:
+        read = [*own.values(), *([agents] if shared else [])]
+        marked = [file for file in read if _marked(file)]
+        mention = next((file for file in read if _mentions(file)), None)
+        if marked:
+            for file in marked:
+                wanted.setdefault(file.name, set()).add("mcp")
+        elif mention:
+            kept.setdefault(mention.name, set()).add("mcp")
+        else:
+            target = AGENTS if shared else next(iter(own), CLAUDE)
+            files.setdefault(target, _File(target, root / target))
+            wanted.setdefault(target, set()).add("mcp")
+    for variant in others:
+        if _marked(agents):
             wanted.setdefault(AGENTS, set()).add(variant)
-    for name in (CLAUDE, AGENTS):
+        elif _mentions(agents):
+            kept.setdefault(AGENTS, set()).add(variant)
+        elif beside:
+            instead.update({"mcp", variant})
+        else:
+            wanted.setdefault(AGENTS, set()).add(variant)
+
+    for name in (CLAUDE, DOT_CLAUDE, AGENTS):
         if name in wanted:
-            file = files.get(name) or _look(root, name)
-            _plan_block(plan, file, wanted[name])
+            _plan_block(plan, files[name], wanted[name])
+        elif name in kept and not (instead and name == beside.name):  # one note is enough
+            _show_block(plan, kept[name],
+                        f"Left as is: {name} already mentions planmap, without the marker lines, so setup adds "
+                        "no second set of rules. By hand: replace your planmap rules there with the block below, "
+                        "marker lines included, to let setup keep it up to date; or keep your own rules:")
+    if instead:
+        _show_block(plan, instead,
+                    f"Left as is: AGENTS.md gets no block, because {beside.name} has planmap rules and Claude Code "
+                    "reads AGENTS.md too: it would have two sets. By hand, for one set for all clients: remove "
+                    f"those rules from {beside.name} and put the block below, marker lines included, in AGENTS.md:")
+
+
+def _show_block(plan: Plan, variants: set[str], why: str) -> None:
+    """Rules about planmap are there already: say so and show the block instead of adding a second set."""
+    plan.manual = True
+    plan.notes.append(why)
+    plan.notes.extend(f"    {line}".rstrip() for line in f"{START}\n{_block(variants)}{END}".split("\n"))
 
 
 def _block(variants: set[str]) -> str:
@@ -468,11 +555,6 @@ def _plan_block(plan: Plan, file: _File, variants: set[str]) -> None:
     starts = [n for n, line in enumerate(lines) if _bare(line) == START]
     ends = [n for n, line in enumerate(lines) if _bare(line) == END]
     if not starts and not ends:
-        if any(_bare(line) == HEADING for line in lines):
-            plan.manual = True
-            plan.notes.append(f"Left as is: {file.name} has a '{HEADING}' block without the marker lines. "
-                              "To let setup keep it up to date, remove that block and run setup again.")
-            return
         new = whole if file.data is None else _appended(text, whole)
         plan.changes.append(_change(file, new, "add to", whole))
         return

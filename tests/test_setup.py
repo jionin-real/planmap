@@ -119,7 +119,7 @@ class FreshProjectTest(Setup):
         for arguments in (("--client", "codex", "cli"), ("--client", "codex", "--client", "cli")):
             self.write(*arguments)
             self.assertEqual(self.read("AGENTS.md"), BOTH_BLOCK)
-        self.assertEqual(self.read("AGENTS.md").count(connect.HEADING), 1)
+        self.assertEqual(self.read("AGENTS.md").count("## Development plan (planmap)"), 1)
 
     def test_all_clients_twice(self):
         self.write("--client", "claude", "codex", "cli")
@@ -275,6 +275,160 @@ class RulesBlockTest(Setup):
         self.write("--client", "claude")
         self.assertEqual(self.read("CLAUDE.md"), old)
         self.assertFalse((self.root / "AGENTS.md").exists())
+
+
+class OwnRulesTest(Setup):
+    """Rules about planmap that are there already, and .claude/CLAUDE.md."""
+
+    HAND = f"# Team\n\n## How we use planmap\n- ask before closing a task ({SECRET})\n"
+
+    def names(self):
+        return sorted(p for p in tree(self.root) if not p.startswith((".git", ".planmap")))
+
+    def twice(self, *clients):
+        """The output of the first write; a second one changes nothing."""
+        out = self.write("--client", *clients)
+        after = tree(self.base)
+        self.write("--client", *clients)
+        self.assertEqual(tree(self.base), after)
+        self.assertNotIn(SECRET, out.split("planmap doctor:")[0])
+        return out
+
+    def test_hand_written_rules_in_dot_claude_are_not_doubled(self):
+        self.put("AGENTS.md", "# Rules\n")
+        self.put(".claude/CLAUDE.md", self.HAND)
+        preview = self.setup_command("--client", "claude").stdout
+        out = self.twice("claude")
+        for text in (preview, out):
+            self.assertIn("Left as is: .claude/CLAUDE.md already mentions planmap", text)
+            self.assertIn(f"    {BEGIN}\n", text)
+            self.assertIn("By hand:", text)
+        self.assertEqual(self.read("AGENTS.md"), "# Rules\n")
+        self.assertEqual(self.read(".claude/CLAUDE.md"), self.HAND)
+        self.assertEqual(self.names(), [".claude", ".claude/CLAUDE.md", ".mcp.json", "AGENTS.md"])
+        self.assertIn("lines above that start with", out)
+
+    def test_hand_written_rules_wherever_the_client_reads_them(self):
+        cases = [
+            ("claude", {"CLAUDE.md": self.HAND}, "CLAUDE.md"),
+            ("claude", {"CLAUDE.md": "@AGENTS.md\n", "AGENTS.md": self.HAND}, "AGENTS.md"),
+            ("claude", {".claude/CLAUDE.md": "@../AGENTS.md\n", "AGENTS.md": self.HAND}, "AGENTS.md"),
+            ("claude", {"AGENTS.md": "Plan with PlanMap.\n"}, "AGENTS.md"),
+            ("codex", {"AGENTS.md": self.HAND}, "AGENTS.md"),
+            ("cli", {"AGENTS.md": self.HAND}, "AGENTS.md"),
+            ("codex", {"CLAUDE.md": "@AGENTS.md\n" + self.HAND, "AGENTS.md": "# A\n"}, "AGENTS.md gets no block,"),
+        ]
+        for number, (client, files, named) in enumerate(cases):
+            with self.subTest(number):
+                self.root = self.folder(f"work/case{number}")
+                (self.root / ".git").mkdir()
+                for name, content in files.items():
+                    self.put(name, content)
+                out = self.twice(client)
+                self.assertIn(f"Left as is: {named} ", out)
+                self.assertEqual(out.count("Left as is:"), 1)
+                for name, content in files.items():
+                    self.assertEqual(self.read(name), content)
+                self.assertNotIn(BEGIN, "".join(self.read(n) for n in ("CLAUDE.md", "AGENTS.md")
+                                               if (self.root / n).exists()))
+
+    def test_only_agents_md_with_hand_rules_is_still_imported(self):
+        self.put("AGENTS.md", self.HAND)
+        self.twice("claude")
+        self.assertEqual(self.read("CLAUDE.md"), "@AGENTS.md\n")
+        self.assertEqual(self.read("AGENTS.md"), self.HAND)
+
+    def test_rules_that_a_client_does_not_read_do_not_count(self):
+        # Claude Code does not read this AGENTS.md; Codex does not read .claude/CLAUDE.md.
+        self.put("AGENTS.md", self.HAND)
+        self.put(".claude/CLAUDE.md", "# Mine\n")
+        self.twice("claude")
+        self.assertEqual(self.read(".claude/CLAUDE.md"), "# Mine\n\n" + BLOCK)
+        self.assertEqual(self.read("AGENTS.md"), self.HAND)
+        self.assertFalse((self.root / "CLAUDE.md").exists())
+
+        self.put(".claude/CLAUDE.md", self.HAND)
+        self.put("AGENTS.md", "# A\n")
+        out = self.twice("claude", "codex")
+        self.assertIn("Left as is: .claude/CLAUDE.md ", out)
+        self.assertEqual(self.read("AGENTS.md"), "# A\n\n" + BLOCK)
+        self.assertEqual(self.read(".claude/CLAUDE.md"), self.HAND)
+
+    def test_a_new_block_goes_to_dot_claude_when_that_is_the_file(self):
+        self.put(".claude/CLAUDE.md", "# Mine")
+        self.twice("claude", "codex")
+        self.assertEqual(self.read(".claude/CLAUDE.md"), "# Mine\n\n" + BLOCK.rstrip("\n"))
+        self.assertEqual(self.read("AGENTS.md"), BLOCK)
+        self.assertFalse((self.root / "CLAUDE.md").exists())
+
+    def test_dot_claude_that_imports_agents_md(self):
+        claude = "# Claude\nSee @../AGENTS.md first.\n"
+        self.put(".claude/CLAUDE.md", claude)
+        self.twice("claude", "codex")
+        self.assertEqual(self.read(".claude/CLAUDE.md"), claude)
+        self.assertEqual(self.read("AGENTS.md"), BLOCK)
+        self.assertFalse((self.root / "CLAUDE.md").exists())
+
+    def test_what_is_not_an_import(self):
+        # '@AGENTS.md' inside .claude/ names .claude/AGENTS.md; code and comments import nothing.
+        for line in ("@AGENTS.md", "`@../AGENTS.md`", "```\n@../AGENTS.md\n```", "<!--\n@../AGENTS.md\n-->"):
+            with self.subTest(line):
+                self.put(".claude/CLAUDE.md", line + "\n")
+                self.twice("claude")
+                self.assertIn(BEGIN, self.read(".claude/CLAUDE.md"))
+                self.assertFalse((self.root / "AGENTS.md").exists())
+
+    def test_a_marked_block_is_updated_where_it_is(self):
+        old = f"# Mine\n{BEGIN}\n- old\n{END}\n"
+        for name in (".claude/CLAUDE.md", "CLAUDE.md"):
+            with self.subTest(name):
+                self.put(name, old)
+                self.put("AGENTS.md", "# A\n")
+                self.assertIn(f"Updated the marked block in {name}", self.twice("claude"))
+                self.assertEqual(self.read(name), "# Mine\n" + BLOCK)
+                self.assertEqual(self.read("AGENTS.md"), "# A\n")
+                (self.root / name).unlink()
+                (self.root / "CLAUDE.md").unlink(missing_ok=True)
+
+    def test_a_marked_block_in_dot_claude_wins_over_claude_md(self):
+        self.put("CLAUDE.md", "# Top\n")
+        self.put(".claude/CLAUDE.md", BLOCK)
+        self.assertIn("Unchanged: .claude/CLAUDE.md", self.twice("claude"))
+        self.assertEqual(self.read("CLAUDE.md"), "# Top\n")
+
+    def test_no_second_set_in_the_file_claude_also_reads(self):
+        claude = "@AGENTS.md\n" + BLOCK
+        self.put("CLAUDE.md", claude)
+        out = self.twice("claude", "codex")
+        self.assertIn("Left as is: AGENTS.md gets no block, because CLAUDE.md has planmap rules", out)
+        self.assertEqual(self.read("CLAUDE.md"), claude)
+        self.assertFalse((self.root / "AGENTS.md").exists())
+        self.assertTrue((self.root / ".codex/config.toml").exists())
+
+    def test_an_unreadable_claude_file_does_not_stop_the_other_clients(self):
+        self.put(".claude/CLAUDE.md", b"\x80")
+        self.twice("codex")
+        self.assertEqual(self.read("AGENTS.md"), BLOCK)
+        self.refused("--client", "claude", says=".claude/CLAUDE.md is not valid UTF-8")
+
+    def test_links_to_dot_claude(self):
+        outside = self.folder("outside")
+        (outside / "CLAUDE.md").write_text(f"# planmap {SECRET}\n", encoding="utf-8")
+        before = tree(outside)
+        directory_link(self, self.root / ".claude", outside)
+        done = self.setup_command("--client", "claude", "--write")
+        self.assertIn("Not written: .claude/CLAUDE.md is a link", done.stdout, done.stderr)
+        self.assertNotIn(SECRET, done.stdout)
+        self.assertEqual(tree(outside), before)
+        self.assertFalse((self.root / "CLAUDE.md").exists())
+
+    def test_a_dot_claude_link_to_agents_md(self):
+        self.put("AGENTS.md", "# A\n")
+        (self.root / ".claude").mkdir()
+        symlink(self, self.root / ".claude/CLAUDE.md", "../AGENTS.md")
+        self.twice("claude")
+        self.assertEqual(self.read("AGENTS.md"), "# A\n\n" + BLOCK)
+        self.assertFalse((self.root / "CLAUDE.md").exists())
 
 
 class ClaudeToAgentsTest(Setup):

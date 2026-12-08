@@ -109,6 +109,21 @@ def parse(text: str, default_status: str = "idea") -> Parsed:
     return _parse_plain(lines, default_status)
 
 
+def _blank(line: str) -> bool:
+    """Not str.strip(): a line of one forbidden character is not blank."""
+    return not line.strip(model.SPACE_CHARS)
+
+
+def _check_line(entry: Entry, line: str, number: int) -> bool:
+    """Report a forbidden character in a line that becomes part of a description."""
+    try:
+        model.clean_body(line, f"line {number}")
+    except PlanmapError as error:
+        entry.errors.append(str(error))
+        return False
+    return True
+
+
 # intermediate format
 
 def _parse_intermediate(lines: list[str], default_status: str) -> Parsed:
@@ -129,15 +144,17 @@ def _parse_intermediate(lines: list[str], default_status: str) -> Parsed:
         if line.strip() == MARKER:
             continue
         if entry is None:
-            if line.strip() and not re.fullmatch(r"<!--.*-->", line.strip()):
+            if not _blank(line) and not re.fullmatch(r"<!--.*-->", line.strip()):
                 parsed.unrecognized.append((number, line))
             continue
         known = TASK_FIELDS if entry.kind == "task" else DECISION_FIELDS
         pair = FIELD.match(line)
         if in_header:
-            if not line.strip():
+            if _blank(line):
                 in_header = False
                 continue
+            if not line.strip() and not _check_line(entry, line, number):
+                continue  # nothing but forbidden characters: the header goes on
             if pair and pair.group(1) in known:
                 _intermediate_field(entry, pair.group(1), pair.group(2).strip(model.SPACE_CHARS), number)
                 continue
@@ -145,7 +162,7 @@ def _parse_intermediate(lines: list[str], default_status: str) -> Parsed:
             if not pair:  # ordinary text without the blank line before it
                 in_header, loose = False, True
         elif loose:
-            if not line.strip():
+            if _blank(line):
                 loose = False
             elif pair and pair.group(1) in known:
                 entry.errors.append(
@@ -250,7 +267,7 @@ def _intermediate_field(entry: Entry, name: str, value: str, number: int) -> Non
 
 def _parse_plain(lines: list[str], default_status: str) -> Parsed:
     parsed = Parsed("tables and lists")
-    parsed.blank = {number for number, line in enumerate(lines, 1) if not line.strip()}
+    parsed.blank = {number for number, line in enumerate(lines, 1) if _blank(line)}
     stack: list[tuple[int, Entry]] = []  # open list items by indentation
     index, in_fence = 0, False
     while index < len(lines):
@@ -259,14 +276,15 @@ def _parse_plain(lines: list[str], default_status: str) -> Parsed:
         if in_fence or FENCE.match(line):
             in_fence ^= bool(FENCE.match(line))
             indent = len(line) - len(line.lstrip())
-            if stack and (indent > stack[-1][0] or not line.strip()):
+            if stack and (indent > stack[-1][0] or _blank(line)):
                 stack[-1][1].body.append(line)
-                if line.strip():
+                if not _blank(line):
+                    _check_line(stack[-1][1], line, number)
                     stack[-1][1].lines.append(number)
-            elif line.strip():
+            elif not _blank(line):
                 parsed.unrecognized.append((number, line))
             continue
-        if not line.strip():
+        if _blank(line):
             if stack:
                 stack[-1][1].body.append("")
             continue
@@ -291,10 +309,11 @@ def _parse_plain(lines: list[str], default_status: str) -> Parsed:
             else:
                 parsed.unrecognized.append((number, line))
             continue
-        indent = len(line.expandtabs(4)) - len(line.expandtabs(4).lstrip())
+        indent = len(line.expandtabs(4)) - len(line.expandtabs(4).lstrip(model.SPACE_CHARS))
         owner = next((entry for level, entry in reversed(stack) if indent > level), None)
         if owner:
-            owner.body.append(line.strip())
+            _check_line(owner, line, number)
+            owner.body.append(line.strip(model.SPACE_CHARS))
             owner.lines.append(number)
         else:
             stack.clear()
@@ -314,7 +333,7 @@ def _list_entry(text: str, number: int, default_status: str, parsed: Parsed) -> 
             extra = f"Checkbox in the original plan: [{mark}]"
             parsed.notes.append((number, f"unknown checkbox [{mark}], status set to {default_status}"))
     given = None
-    found = ITEM_ID.match(text.strip())
+    found = ITEM_ID.match(text.strip(model.SPACE_CHARS))
     if found:
         given = found.group("a") or found.group("b") or found.group("c")
         parsed.marked.append((number, given))
@@ -331,14 +350,15 @@ def _list_entry(text: str, number: int, default_status: str, parsed: Parsed) -> 
 
 
 def _cells(line: str) -> list[str]:
-    text = line.strip()
+    """The cells of a table row. A forbidden character is kept: its record must refuse it."""
+    text = line.strip(model.SPACE_CHARS)
     text = text[1:] if text.startswith("|") else text
     text = text[:-1] if text.endswith("|") and not text.endswith("\\|") else text
-    return [cell.strip().replace("\\|", "|") for cell in re.split(r"(?<!\\)\|", text)]
+    return [cell.strip(model.SPACE_CHARS).replace("\\|", "|") for cell in re.split(r"(?<!\\)\|", text)]
 
 
 def _is_separator(line: str) -> bool:
-    cells = _cells(line)
+    cells = _cells(line.strip())  # the line under the header carries no data
     return line.strip().startswith("|") and all(re.fullmatch(r":?-+:?", cell) for cell in cells)
 
 
@@ -360,6 +380,9 @@ def _parse_table(lines: list[str], start: int, parsed: Parsed, default_status: s
         line, number = lines[index], index + 1
         index += 1
         cells = _cells(line)
+        text, outside = line.strip(), None
+        if text != line.strip(model.SPACE_CHARS) and text.startswith("|") and text.endswith("|"):
+            cells, outside = _cells(text), line  # a forbidden character before or after the row
         if "id" in names[:len(cells)]:
             cell = cells[names.index("id")].strip("*` ")
             if model.ID_PATTERN.match(cell):
@@ -369,6 +392,8 @@ def _parse_table(lines: list[str], start: int, parsed: Parsed, default_status: s
             parsed.unrecognized.append((number, line + reason))
             continue
         entry = Entry(number, "task", "", fields={"status": default_status}, lines=[number])
+        if outside is not None:
+            _check_line(entry, outside, number)
         for position, cell in enumerate(cells):
             name = names[position]
             if not cell or cell in ("-", "—"):
@@ -806,7 +831,7 @@ def report(result: Plan, written: bool, recons: list[Reconciliation] | tuple = (
     block("Decisions with unverified or no sources", [
         f"line {e.line}: {e.title}: {'; '.join(e.unverified)}" for e in unverified
     ])
-    block("Unrecognized", [f"line {n}: {text.strip()}" for n, text in parsed.unrecognized])
+    block("Unrecognized", [f"line {n}: {text.strip(model.SPACE_CHARS)}" for n, text in parsed.unrecognized])
     block("Notes", [f"line {n}: {text}" for n, text in parsed.notes])
     block("Similar titles", result.similar)
 
