@@ -67,7 +67,7 @@ Commit hashes in this file are after the authorship rewrite.
 | P-30 | 10 000 tasks: no command grows faster than the plan on long dependency chains and deep nesting, a repeatable measurement; `search` and `overview` mark tasks of other working copies; `search` looks into `waits`; two `import` faults | 4/M = 2 | P-29 | accepted | `9f038ac`, merge `7b0c588` |
 | P-31 | `planmap setup`: connect a project in one command, preview first (decision 46); instructions and version 0.4.0 | 5/M = 2.5 | P-30 | accepted | `6b7fa94`, `2fbd253`, merge `9569d6e` |
 | P-32 | before v0.4.0: one-command install from GitHub (decision 49), hand-written planmap rules in `setup`, compatibility with older plans (decision 48), the small remarks (import of tables, `(elsewhere)` in replies, `doctor` and Codex TOML, `.claude/CLAUDE.md`, Windows commands) | 5/L = 1.25 | P-31 | accepted | `57048e2`, merge `9569d6e` |
-| P-33 | v0.4.1: read the TOML 1.1 forms that Codex reads (`setup` refuses and `doctor` fails on them), warn about a character dropped at the end of a description, a steadier growth test | 4/S = 4 | P-32 | waiting | |
+| P-33 | v0.4.1: read the TOML 1.1 forms that Codex reads (`setup` refuses and `doctor` fails on them), warn about a character dropped at the end of a description, a steadier growth test | 4/S = 4 | P-32 | accepted | `f691ab4`, merge `2a17a0b` |
 | U-01 | a mock-up of the local UI for approval | 3/S = 3 | P-23 | waiting | |
 | U-02 | a local server and viewing | 3/M = 1.5 | U-01 | waiting | |
 | U-03 | adding and editing | 4/M = 2 | U-02 | waiting | |
@@ -76,12 +76,12 @@ Commit hashes in this file are after the authorship rewrite.
 
 | Remark | From | To |
 |---|---|---|
-| a hand-edited description ending in a control character that counts as a space is still read without it, with no warning | P-32 report | P-33 |
 | `setup` keeps the mode of a file it rewrites, not its group or owner | P-31 report | as is |
 | `setup` does not read `CLAUDE.local.md` or a `CLAUDE.md` above the root: planmap rules written there can be doubled | P-32 report | as is |
 | `setup --client codex` alone gives Codex no rules when Claude Code's own file has planmap rules and imports `AGENTS.md`: it says what to do by hand | P-32 acceptance | as is |
-| TOML 1.1 syntax anywhere in `.codex/config.toml` (a multi-line inline table, a trailing comma, `\e`, `\x`) makes `setup` refuse and `doctor` fail; codex-cli 0.160.0 reads it (checked 2026-12-08) | P-32 report, check after v0.4.0 | P-33 |
-| `tests/test_growth.py` is close to its limit on macOS runners: two CI attempts failed (8.02 and 9.1 against 8) and passed on rerun; local times show the same growth before and after P-32 | P-32 report, release v0.4.0 | P-33 |
+| codex-cli 0.160.0 also reads a line break beside `=` inside an inline table, which TOML 1.1.0 forbids: `setup` refuses such a file and writes nothing | P-33 report | as is |
+| the TOML reader checks only the shape of numbers and dates and not the control characters in strings and comments: it accepts some files that Codex refuses | P-31, P-33 reports, P-33 acceptance | as is |
+| a control character on the closing `---` line of a record is dropped without a warning; it belongs to no field (by the code, not reproduced) | P-33 report | as is |
 | still quadratic outside the measured shapes: `validate` when every level of a deep nesting is `done` and repeats one unfinished dependency (4000 levels: 2.5 s), `import` of a chain of records that ends in a missing one (4000: 2 s), and by the code `cycles()` inside one large tangle | P-30 report | as is |
 | the shared record is written after the local change: a process killed between the two leaves the other copies unaware | P-28 report | as is |
 | on Windows, reparse points inside `.planmap/` are rejected: a plan in a cloud-synced folder may not be readable | P-05 report | P-08 |
@@ -146,6 +146,7 @@ Commit hashes in this file are after the authorship rewrite.
 - P-30, 2026-12-07: the diff is in the allowed files; CI run 47868320183 on `9f038ac` green in 8 jobs with no failed step; 471 tests after the merge; budget exit 0, descriptions 4918 characters. Independently on 10 000 invented tasks of five shapes: every command at most 1.1 s (`validate` was 64 s on a chain and 76 s on nesting, now 0.7 s). The implementer compared only reading with the old code; the architect compared 23 000 calls of `add`, `update`, `import` and reading on 1500 random plans outside git: answers and files identical. The four small remarks are gone. Accepted deviation: a line number of 10 digits or more in `source` is a record error, not an unverified reference. Not checked: a live client, times on Windows and macOS.
 - P-31 and P-32, 2026-12-08: no change in `docs/`; CI run 48034894449 on `57048e2` green in 8 jobs (second attempt for the two macOS jobs), the README commands passed in PowerShell 7, `cmd` and 5.1 on both Windows jobs; 556 tests before and after the merge; budget exit 0. P-31 was also checked on 27 000 valid TOML files and 40 000 JSON variants: nothing broken or lost. Independently on the merged code: 17 project layouts of `setup` (no second set of rules, nothing written through a link, no existing line printed, a second run changes nothing; the Claude Code page on memory says what the report says); plans written by v0.1.0, v0.2.0 and v0.3.0 are read with no errors, reading and `setup` change no record, and the old version reads them afterwards; 400 random imports without control characters give the same answers as before; installation by the public address over an installation from a clone of v0.3.0. Not checked: a live client with the new rules, the tag v0.4.0 itself, Python 3.11.
 - Release v0.4.0, 2026-12-08 (the user's yes): tag on `58ee920`, GitHub release published; CI run 48043770293 green in 8 jobs after one rerun of macOS 3.14 (the growth test). Checked by the public address in temporary directories: installing v0.4.0 over v0.3.0, the old plan validates, `setup --write` gives 9 ok, a second run changes nothing. Not on PyPI (decision 49).
+- P-33, 2026-12-08: the diff is in the allowed files; CI run 48049520974 on `f691ab4` green in 8 jobs; 564 tests before and after the merge; budget exit 0. Independently: the TOML reader against the standard one on 120 000 random files (no valid file refused, nothing broken or lost by `setup`); of 250 files newly accepted, codex-cli 0.160.0 refused 24, all for control characters or date and time ranges the reader never checked; the new warning in 140 cases (7 characters, 5 positions, LF and CRLF, task and decision), `get` answers the same as v0.4.0 on 150 random descriptions; the speed test passes three times and fails with a quadratic piece put into `search`. Not checked: a live client, Codex on Windows and macOS.
 
 ## v1.0.0
 
@@ -154,7 +155,7 @@ All of these before the release (decision 50). State on 2026-12-08:
 | Condition | State |
 |---|---|
 | 4 weeks of real use with no change of the format or the six tools; not before early January 2027 | started with v0.4.0; P-33 does not restart it |
-| no open remark about wrong or lost data | one: a character dropped at the end of a hand-edited description (P-33) |
+| no open remark about wrong or lost data | none open since P-33 |
 | tried with live agents on Windows and on macOS | no |
 | at least one other person installed and set it up by the README without help | no |
 | the README says what is promised not to break, exit codes included | no; the outline is decision 50 |

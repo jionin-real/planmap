@@ -153,7 +153,8 @@ object, UTF-8, at most 4096 bytes, no control or bidirectional characters:
 - In an unquoted value `#` is part of the value.
 - A control character that counts as a space (`U+000B`, `U+000C`, `U+001C`–`U+001F`, `U+0085`) at the
   edge of a value is dropped on reading and `validate` warns; any other control character in a
-  one-line value makes the file unreadable.
+  one-line value makes the file unreadable. The same characters at the end of a description are
+  dropped too, the next write of the file removes them, and `validate` warns.
 - A value that a YAML reader would take for a date, a number or a special word (`2026-01-02`, `1_000`, `0x10`, `0o7`, `0b1`, `1:30`, `.inf`, `.nan`, `yes`, `null`) is written in quotes, so any YAML reader gets the same text back; planmap reads such values with or without quotes.
 - Unknown keys are kept. Comments are kept, but comments inside a known block move
   to the end of the frontmatter on rewrite.
