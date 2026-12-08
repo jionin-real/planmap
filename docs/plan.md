@@ -65,7 +65,8 @@ Commit hashes in this file are after the authorship rewrite.
 | P-28 | working copies of one clone see each other's claims and finished tasks (decision 45); two rules for agents: no second task list, say when planmap is unavailable | 5/M = 2.5 | P-27 | accepted | `b6bb1db`, `0238dbb`, `d298c63`, `4a87d11`, merge `2408929` |
 | P-29 | release v0.3.0: version 0.3.0 and the tag in `INSTALL.md` and `README.md` (the user's yes, 2026-12-07) | 5/S = 5 | P-28 | accepted | `c9f7e13`, merge `66b002e` |
 | P-30 | 10 000 tasks: no command grows faster than the plan on long dependency chains and deep nesting, a repeatable measurement; `search` and `overview` mark tasks of other working copies; `search` looks into `waits`; two `import` faults | 4/M = 2 | P-29 | accepted | `9f038ac`, merge `7b0c588` |
-| P-31 | `planmap setup`: connect a project in one command, preview first (decision 46); instructions and version 0.4.0 | 5/M = 2.5 | P-30 | waiting | |
+| P-31 | `planmap setup`: connect a project in one command, preview first (decision 46); instructions and version 0.4.0 | 5/M = 2.5 | P-30 | awaiting acceptance, released together with P-32 | `6b7fa94`, `2fbd253` |
+| P-32 | before v0.4.0: PyPI (decision 47), compatibility with older plans (decision 48), the small remarks (import of tables, `(elsewhere)` in replies, `doctor` and Codex TOML, `.claude/CLAUDE.md`, Windows commands) | 5/L = 1.25 | P-31 | waiting | |
 | U-01 | a mock-up of the local UI for approval | 3/S = 3 | P-23 | waiting | |
 | U-02 | a local server and viewing | 3/M = 1.5 | U-01 | waiting | |
 | U-03 | adding and editing | 4/M = 2 | U-02 | waiting | |
@@ -152,4 +153,4 @@ Commit hashes in this file are after the authorship rewrite.
 
 ## Out of scope for v0.1.0
 
-UI, orchestration of agents, claims across branches and machines, publishing to PyPI, guarantees for unverified clients.
+UI, orchestration of agents, claims across branches and machines, publishing to PyPI (taken into v0.4.0 by decision 47), guarantees for unverified clients.
