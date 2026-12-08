@@ -32,14 +32,17 @@ class Check:
     step: str = ""
 
 
-def report(start: Path) -> tuple[str, bool]:
-    """The text of `planmap doctor` and whether a check failed."""
+def report(start: Path, quote: bool = True) -> tuple[str, bool]:
+    """The text of `planmap doctor` and whether a check failed.
+
+    With `quote` off, no command or argument found in a connection file is repeated.
+    """
     checks = [Check(OK, "install", f"planmap {__version__}, Python {sys.version.split()[0]}"), _on_path()]
     root = _find_project(start, checks)
     if root is not None:
         _check_project(root, checks)
-        checks.append(_config_check(".mcp.json", root, _read_mcp_json))
-        checks.append(_config_check(".codex/config.toml", root, _read_codex_toml))
+        checks.append(_config_check(".mcp.json", root, _read_mcp_json, quote))
+        checks.append(_config_check(".codex/config.toml", root, _read_codex_toml, quote))
     return _render(checks, root is not None), any(check.level == FAIL for check in checks)
 
 
@@ -154,7 +157,7 @@ def _server(root: Path) -> Check:
 # connection files
 
 
-def _config_check(name: str, root: Path, read) -> Check:
+def _config_check(name: str, root: Path, read, quote: bool) -> Check:
     path = root.joinpath(*name.split("/"))
     label = name
     if path.parent != root and osfiles.is_link(path.parent):
@@ -169,7 +172,7 @@ def _config_check(name: str, root: Path, read) -> Check:
     if entry is None:
         return Check(OK, label, "no planmap server in it; for the CLI no connection is needed",
                      "connect only if an agent should use the MCP tools (see INSTALL.md)")
-    return _judge(label, root, entry)
+    return _judge(label, root, entry, quote)
 
 
 def _absent(label: str) -> Check:
@@ -312,11 +315,13 @@ def _unquote(text: str) -> str:
     return text[1:-1]
 
 
-def _judge(label: str, root: Path, entry) -> Check:
+def _judge(label: str, root: Path, entry, quote: bool) -> Check:
     command, args = entry
     shown = " ".join([command, *args])
     if len(shown) > 80:
         shown = shown[:77] + "..."
+    if not quote and (command, args) != (SERVER_NAME, ["mcp"]):
+        shown = "a command of its own"
     elsewhere = _other_root(root, args)
     if elsewhere:
         return Check(FAIL, label, f"the planmap server is started {elsewhere}",

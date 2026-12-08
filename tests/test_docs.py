@@ -6,10 +6,10 @@ from pathlib import Path
 
 import tests.helpers  # noqa: F401  (puts src on the path)
 
-from planmap import __version__
+from planmap import __version__, connect
 
 ROOT = Path(__file__).resolve().parent.parent
-BLOCK = re.compile(r"```markdown\n(## Development plan \(planmap\)\n.*?)```", re.S)
+BLOCK = re.compile(r"```markdown\n(<!-- planmap:rules start -->\n.*?)```", re.S)
 
 
 def read(name: str) -> str:
@@ -33,6 +33,12 @@ class AgentBlockTest(unittest.TestCase):
         self.assertEqual(len(readme), 2)
         self.assertEqual(readme, install)
         self.assertNotEqual(readme[0], readme[1])
+
+    def test_the_blocks_are_what_setup_writes(self):
+        written = [f"{connect.START}\n{rules}{connect.END}\n" for rules in (connect.MCP_RULES, connect.CLI_RULES)]
+        for name in ("README.md", "INSTALL.md"):
+            self.assertEqual(BLOCK.findall(read(name)), written, name)
+            self.assertIn(f"```markdown\n{connect.BOTH_LINE}```\n", read(name), name)
 
 
 class SectionLinkTest(unittest.TestCase):
