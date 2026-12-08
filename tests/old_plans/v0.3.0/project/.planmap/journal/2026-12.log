@@ -1,0 +1,20 @@
+{"t":"2026-12-08T09:41:52.528444Z","by":"mira","kind":"task","id":"GRP","op":"add","changes":{"title":[null,"Harbour almanac"],"status":[null,"approved"]}}
+{"t":"2026-12-08T09:41:52.630452Z","by":"mira","kind":"task","id":"A-DONE","op":"add","changes":{"title":[null,"Read the station list"],"status":[null,"approved"],"parent":[null,"GRP"],"value":[null,"3"],"effort":[null,"S"],"roi_reason":[null,"Everything else needs it"]}}
+{"t":"2026-12-08T09:41:52.729812Z","by":"mira","kind":"task","id":"B-READY","op":"add","changes":{"title":[null,"Draw the tide curve"],"status":[null,"approved"],"parent":[null,"GRP"],"value":[null,"5"],"effort":[null,"M"],"depends_on":[null,"+A-DONE"],"checks":[null,"+#1 2026-01-15 Open the page of a station, +#2 2030-01-01 Open it on a phone"]},"body":true}
+{"t":"2026-12-08T09:41:52.829647Z","by":"mira","kind":"task","id":"C-TAKEN","op":"add","changes":{"title":[null,"Export to a calendar"],"status":[null,"approved"],"depends_on":[null,"+B-READY"]}}
+{"t":"2026-12-08T09:41:52.928301Z","by":"mira","kind":"task","id":"D-IDEA","op":"add","changes":{"title":[null,"Warn about a spring tide"],"status":[null,"idea"]}}
+{"t":"2026-12-08T09:41:53.025990Z","by":"mira","kind":"task","id":"E-LATER","op":"add","changes":{"title":[null,"Draw the moon phases"],"status":[null,"deferred"]}}
+{"t":"2026-12-08T09:41:53.145289Z","by":"mira","kind":"task","id":"F-NO","op":"add","changes":{"title":[null,"Send tide tables by fax"],"status":[null,"rejected"],"closed":[null,"2026-12-08"]}}
+{"t":"2026-12-08T09:41:53.244307Z","by":"mira","kind":"task","id":"G-WORK","op":"add","changes":{"title":[null,"Choose the colours of the chart"],"status":[null,"approved"]}}
+{"t":"2026-12-08T09:41:53.345209Z","by":"mira","kind":"task","id":"A-DONE","op":"update","changes":{"status":["approved","done"],"commit":[null,"abc1234"],"closed":[null,"2026-12-08"],"checks":[null,"+#1 2026-02-01 Count the stations"]}}
+{"t":"2026-12-08T09:41:53.445693Z","by":"mira","kind":"task","id":"A-DONE","op":"update","changes":{"checks":[null,"#1 pending→passed"]}}
+{"t":"2026-12-08T09:41:53.545587Z","by":"mira","kind":"task","id":"B-READY","op":"update","changes":{"checks":[null,"+#3 2026-02-02 Print the curve"]}}
+{"t":"2026-12-08T09:41:53.645436Z","by":"mira","kind":"task","id":"B-READY","op":"update","changes":{"checks":[null,"#3 pending→failed"]}}
+{"t":"2026-12-08T09:41:53.745598Z","by":"mira","kind":"decision","id":"DEC-ZONE","op":"add","changes":{"title":[null,"Times are shown in the zone of the station"],"date":[null,"2026-12-08"]},"body":true}
+{"t":"2026-12-08T09:41:53.845125Z","by":"mira","kind":"task","id":"B-READY","op":"update","changes":{"waits":[null,"the station sends its new datum"]}}
+{"t":"2026-12-08T09:41:53.948542Z","by":"mira","kind":"task","id":"W-ASK","op":"add","changes":{"title":[null,"Name the almanac"],"status":[null,"approved"],"waits":[null,"a decision of the harbour office"]}}
+{"t":"2026-12-08T09:41:54.052086Z","by":"mira","kind":"task","id":"IMP-1","op":"import","changes":{"title":[null,"Rewrite the tide table printer"],"status":[null,"approved"],"value":[null,"2"],"effort":[null,"M"],"basis":[null,"assumed"],"checks":[null,"+#1 2030-03-01 Print a month"]},"body":true}
+{"t":"2026-12-08T09:41:54.052086Z","by":"mira","kind":"decision","id":"DEC-IMP","op":"import","changes":{"title":[null,"Heights are stored in centimetres"],"date":[null,"2026-01-05"]},"body":true}
+{"t":"2026-12-08T09:41:54.153271Z","by":"mira","kind":"task","id":"D-IDEA","op":"update","changes":{"value":[null,"2"]}}
+{"t":"2026-12-08T09:41:54.252114Z","by":"otto","kind":"task","id":"C-TAKEN","op":"update","changes":{"status":["approved","in_progress"]}}
+{"t":"2026-12-08T09:41:54.359488Z","by":"mira","kind":"task","id":"G-WORK","op":"update","changes":{"status":["approved","in_progress"]}}

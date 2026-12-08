@@ -55,3 +55,76 @@ jobs:
           cd "$project"
           planmap init
           planmap doctor
+      - name: Install by the repository address, as the README says
+        if: github.event_name == 'push'
+        shell: bash
+        env:
+          UV_TOOL_DIR: ${{ runner.temp }}/uv-tools-address
+          UV_TOOL_BIN_DIR: ${{ runner.temp }}/uv-bin-address
+          UV_CACHE_DIR: ${{ runner.temp }}/uv-cache-address
+        run: |
+          uv tool install "git+https://github.com/$GITHUB_REPOSITORY@$GITHUB_SHA"
+          "$UV_TOOL_BIN_DIR/planmap" --version
+      - name: Put the installed program on PATH (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo '${{ runner.temp }}\uv-bin' >> "$GITHUB_PATH"
+      # The commands of the README section "Platforms", in the shells it names.
+      - name: README commands in PowerShell 7
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          function Expect($condition, $what) { if (-not $condition) { throw $what } }
+          $project = Join-Path $env:RUNNER_TEMP 'readme-pwsh'
+          New-Item -ItemType Directory $project | Out-Null
+          Set-Location $project
+          python --version
+          py --version
+          planmap init
+          planmap add "Invented export" --id T-7K3Q --status approved
+          $env:PLANMAP_ACTOR = "anna"
+          planmap update T-7K3Q --status in_progress
+          Expect ((planmap get T-7K3Q) -match 'claim: yours \(anna\)') 'the name is not set'
+          planmap update T-7K3Q --waits "later"
+          planmap update T-7K3Q --waits ""
+          Expect (-not ((planmap get T-7K3Q) -match '^waits:')) 'an empty argument did not clear the field'
+          Set-Content -Encoding utf8 notes.md 'Заметка из файла'
+          Get-Content -Raw -Encoding utf8 notes.md | planmap update T-7K3Q --append -
+          Expect ((Get-Content -Raw -Encoding utf8 .planmap/tasks/T-7K3Q.md) -match 'Заметка из файла') 'text changed on the way'
+      - name: README commands in cmd
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          mkdir "%RUNNER_TEMP%\readme-cmd" || exit /b 1
+          cd /d "%RUNNER_TEMP%\readme-cmd" || exit /b 1
+          planmap init || exit /b 1
+          planmap add "Invented export" --id T-7K3Q --status approved || exit /b 1
+          set PLANMAP_ACTOR=anna
+          planmap update T-7K3Q --status in_progress || exit /b 1
+          planmap get T-7K3Q | findstr /C:"claim: yours (anna)" || exit /b 1
+          planmap update T-7K3Q --waits "later" || exit /b 1
+          planmap update T-7K3Q --waits "" || exit /b 1
+          planmap get T-7K3Q | findstr /B /C:"waits:" && exit /b 1
+          echo Note from a file> notes.md
+          planmap update T-7K3Q --append - < notes.md || exit /b 1
+          findstr /C:"Note from a file" .planmap\tasks\T-7K3Q.md || exit /b 1
+          echo - PRJ-1: Invented item> old.md
+          planmap import old.md --source notes.md --id-pattern "\bPRJ-\d+\b" || exit /b 1
+          rmdir /s /q .planmap || exit /b 1
+          if exist .planmap exit /b 1
+      - name: README note on Windows PowerShell 5.1
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $project = Join-Path $env:RUNNER_TEMP 'readme-powershell'
+          New-Item -ItemType Directory $project | Out-Null
+          Set-Location $project
+          planmap init
+          planmap add "Invented export" --id T-7K3Q --waits "later"
+          $env:PLANMAP_ACTOR = "anna"
+          planmap update T-7K3Q --waits ""
+          if ($LASTEXITCODE -eq 0) { Write-Output 'README says 5.1 drops an empty argument, it did not'; exit 1 }
+          if (-not ((planmap get T-7K3Q) -match '^waits: later')) { exit 1 }
+          exit 0

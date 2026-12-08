@@ -390,7 +390,7 @@ def add_reply(project: store.Project, title: str, *, kind: str = "task", force: 
             if record.status == "in_progress" and not actor:
                 warnings.append(NO_CLAIM)
     except SimilarTitles as found:
-        return NotCreated(query.render_similar(project.load(), found.matches, actor, cli))
+        return NotCreated(query.render_similar(shared.load(project), found.matches, actor, cli))
     return query.render_created(record, _last(warnings))
 
 
@@ -399,4 +399,4 @@ def update_reply(project: store.Project, task_id: str, *, actor: str | None = No
     task, warnings = update_task(project, task_id, actor=actor, cli=cli, **fields)
     if fields.get("status") == "in_progress" and not actor:
         warnings.append(NO_CLAIM)
-    return query.render_updated(project.load(), task, _last(warnings), actor)
+    return query.render_updated(shared.load(project), task, _last(warnings), actor)

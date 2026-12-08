@@ -6,7 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from . import __version__, display, doctor, importer, ops, query, server, store, validate
+from . import __version__, connect, display, doctor, importer, ops, query, server, store, validate
 from .errors import PlanmapError
 from .model import STATUSES
 
@@ -43,6 +43,12 @@ def cmd_doctor(args) -> int:
     text, failed = doctor.report(Path(args.root))
     print(text)
     return 1 if failed else 0
+
+
+def cmd_setup(args) -> int:
+    text, code = connect.run(Path(args.root), args.client, args.write)
+    print(text)
+    return code
 
 
 def cmd_tool(args) -> int:
@@ -179,6 +185,14 @@ def build_parser() -> argparse.ArgumentParser:
     init.add_argument("--root", default=".", help="project root (default: current directory)")
     init.set_defaults(run=cmd_init)
 
+    setup = commands.add_parser("setup", help="connect a project to its clients (preview only by default)",
+                                allow_abbrev=False)
+    setup.add_argument("--client", nargs="+", action="extend", choices=connect.CLIENTS,
+                       help="default: claude and codex if they are on PATH")
+    setup.add_argument("--write", action="store_true", help="make the changes")
+    setup.add_argument("--root", default=".", help="project root (default: current directory)")
+    setup.set_defaults(run=cmd_setup)
+
     imp = commands.add_parser("import", help="import from markdown (preview only by default)")
     imp.add_argument("file", help="file in the intermediate format or with tables and lists")
     imp.add_argument("--write", action="store_true", help="write to .planmap/")
@@ -218,7 +232,7 @@ def _utf8_output() -> None:
             stream.reconfigure(encoding="utf-8", errors="replace", newline="\n")
 
 
-OPERATIONS = {"init": "creating", "import": "writing", "validate": "reading", "doctor": "reading"}
+OPERATIONS = {"init": "creating", "import": "writing", "validate": "reading", "doctor": "reading", "setup": "writing"}
 
 
 def main(argv: list[str] | None = None) -> int:

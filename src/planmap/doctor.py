@@ -14,7 +14,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import __version__, osfiles, store, validate
+from . import __version__, osfiles, store, tomlread, validate
 from .errors import PlanmapError
 from .server import TOOLS, Server
 
@@ -32,14 +32,17 @@ class Check:
     step: str = ""
 
 
-def report(start: Path) -> tuple[str, bool]:
-    """The text of `planmap doctor` and whether a check failed."""
+def report(start: Path, quote: bool = True) -> tuple[str, bool]:
+    """The text of `planmap doctor` and whether a check failed.
+
+    With `quote` off, no command or argument found in a connection file is repeated.
+    """
     checks = [Check(OK, "install", f"planmap {__version__}, Python {sys.version.split()[0]}"), _on_path()]
     root = _find_project(start, checks)
     if root is not None:
         _check_project(root, checks)
-        checks.append(_config_check(".mcp.json", root, _read_mcp_json))
-        checks.append(_config_check(".codex/config.toml", root, _read_codex_toml))
+        checks.append(_config_check(".mcp.json", root, _read_mcp_json, quote))
+        checks.append(_config_check(".codex/config.toml", root, _read_codex_toml, quote))
     return _render(checks, root is not None), any(check.level == FAIL for check in checks)
 
 
@@ -154,7 +157,7 @@ def _server(root: Path) -> Check:
 # connection files
 
 
-def _config_check(name: str, root: Path, read) -> Check:
+def _config_check(name: str, root: Path, read, quote: bool) -> Check:
     path = root.joinpath(*name.split("/"))
     label = name
     if path.parent != root and osfiles.is_link(path.parent):
@@ -169,7 +172,7 @@ def _config_check(name: str, root: Path, read) -> Check:
     if entry is None:
         return Check(OK, label, "no planmap server in it; for the CLI no connection is needed",
                      "connect only if an agent should use the MCP tools (see INSTALL.md)")
-    return _judge(label, root, entry)
+    return _judge(label, root, entry, quote)
 
 
 def _absent(label: str) -> Check:
@@ -218,105 +221,32 @@ def _read_mcp_json(text: str):
     return command, args
 
 
-def _table_name(line: str) -> str | None:
-    """The name in a table header line, '' for an array of tables, None for any other line."""
-    line = line.strip(" \t")
-    if not line.startswith("["):
-        return None
-    if line.startswith("[["):
-        return ""
-    close = line.find("]")
-    name = line[1:close] if close > 0 else ""
-    rest = line[close + 1:].strip(" \t") if close > 0 else "x"
-    if "[" in name or (rest and not rest.startswith("#")):
-        return ""
-    return re.sub(r"[\s\"']", "", name)
-
-
-def _string_at(text: str, start: int):
-    """(the quoted text, where it ends) of the string starting at `start`, or None. One pass."""
-    quote, index, size = text[start], start + 1, len(text)
-    while index < size:
-        char = text[index]
-        if char == "\n":
-            return None
-        if char == quote:
-            return text[start:index + 1], index + 1
-        index += 2 if char == "\\" and quote == '"' else 1
-    return None
-
-
-def _strings(text: str) -> list[str]:
-    found, index = [], 0
-    while True:
-        index = min((i for i in (text.find('"', index), text.find("'", index)) if i >= 0), default=-1)
-        if index < 0:
-            return found
-        scanned = _string_at(text, index)
-        if scanned is None:
-            return found
-        found.append(scanned[0])
-        index = scanned[1]
-
-
-def _value_after(line: str, key: str) -> str | None:
-    """What follows `key =` in a line that starts with it (blanks and tabs aside), else None."""
-    line = line.lstrip(" \t")
-    if not line.startswith(key):
-        return None
-    rest = line[len(key):].lstrip(" \t")
-    return rest[1:].lstrip(" \t") if rest.startswith("=") else None
-
-
 def _read_codex_toml(text: str):
-    """(command, args) of [mcp_servers.planmap], found by line; this is not a TOML parser. Linear in the text."""
-    found, inside, body = False, False, []
-    for line in text.splitlines():
-        name = _table_name(line)
-        if name is not None:
-            inside = name == f"mcp_servers.{SERVER_NAME}"
-            found = found or inside
-        elif inside:
-            body.append(line)
-    if not found:
+    """(command, args) of the server `mcp_servers.planmap`, however TOML writes it, or None."""
+    try:
+        data = tomlread.parse(text)
+    except tomlread.Invalid as error:
+        raise _Unreadable(str(error)) from None  # names a line, never what stands on it
+    servers = data.get("mcp_servers")
+    if not isinstance(servers, dict) or SERVER_NAME not in servers:
         return None
-    command, args, collecting = None, None, None
-    for line in body:
-        if collecting is not None:
-            collecting.append(line)
-            if "]" in line:
-                break
-            continue
-        value = _value_after(line, "command")
-        if value and command is None and value[0] in "\"'":
-            scanned = _string_at(value, 0)
-            command = scanned[0] if scanned else None
-        value = _value_after(line, "args")
-        if value is not None and args is None and value.startswith("["):
-            args = collecting = [value[1:]]
-            if "]" in value:
-                break
-    if command is None:
-        raise _Unreadable("the [mcp_servers.planmap] section has no string 'command'")
-    joined = "\n".join(args or [])
-    items = _strings(joined[:joined.find("]")]) if "]" in joined else []  # an array never closed counts as none
-    return _unquote(command), [_unquote(item) for item in items]
+    entry = servers[SERVER_NAME]
+    command = entry.get("command") if isinstance(entry, dict) else None
+    if not isinstance(command, str):
+        raise _Unreadable("the planmap server in mcp_servers has no string 'command'")
+    args = entry.get("args", [])
+    if not isinstance(args, list) or not all(isinstance(arg, str) for arg in args):
+        raise _Unreadable("the planmap server in mcp_servers needs a list of strings 'args'")
+    return command, args
 
 
-def _unquote(text: str) -> str:
-    if text.startswith('"'):
-        try:
-            return json.loads(text)
-        except ValueError:
-            pass
-    return text[1:-1]
-
-
-def _judge(label: str, root: Path, entry) -> Check:
+def _judge(label: str, root: Path, entry, quote: bool) -> Check:
     command, args = entry
     shown = " ".join([command, *args])
     if len(shown) > 80:
         shown = shown[:77] + "..."
+    if not quote and (command, args) != (SERVER_NAME, ["mcp"]):
+        shown = "a command of its own"
     elsewhere = _other_root(root, args)
     if elsewhere:
         return Check(FAIL, label, f"the planmap server is started {elsewhere}",

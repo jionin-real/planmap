@@ -6,10 +6,10 @@ from pathlib import Path
 
 import tests.helpers  # noqa: F401  (puts src on the path)
 
-from planmap import __version__
+from planmap import __version__, connect
 
 ROOT = Path(__file__).resolve().parent.parent
-BLOCK = re.compile(r"```markdown\n(## Development plan \(planmap\)\n.*?)```", re.S)
+BLOCK = re.compile(r"```markdown\n(<!-- planmap:rules start -->\n.*?)```", re.S)
 
 
 def read(name: str) -> str:
@@ -33,6 +33,12 @@ class AgentBlockTest(unittest.TestCase):
         self.assertEqual(len(readme), 2)
         self.assertEqual(readme, install)
         self.assertNotEqual(readme[0], readme[1])
+
+    def test_the_blocks_are_what_setup_writes(self):
+        written = [f"{connect.START}\n{rules}{connect.END}\n" for rules in (connect.MCP_RULES, connect.CLI_RULES)]
+        for name in ("README.md", "INSTALL.md"):
+            self.assertEqual(BLOCK.findall(read(name)), written, name)
+            self.assertIn(f"```markdown\n{connect.BOTH_LINE}```\n", read(name), name)
 
 
 class SectionLinkTest(unittest.TestCase):
@@ -73,8 +79,29 @@ class PlaceholderTest(unittest.TestCase):
 class VersionTest(unittest.TestCase):
     def test_package_and_install_instructions_name_the_same_version(self):
         self.assertIn(f'\nversion = "{__version__}"\n', read("pyproject.toml"))
+        address = "git+https://github.com/jionin-real/planmap@"
         for name in ("INSTALL.md", "README.md"):
-            self.assertEqual(re.findall(r"checkout (v[\d.]+)", read(name)), [f"v{__version__}"], name)
+            text = read(name)
+            # The main way and the spare one from a clone name the same tag; only an update leaves it open.
+            self.assertEqual(re.findall(r"checkout (v[\d.]+)", text), [f"v{__version__}"], name)
+            self.assertEqual(re.findall(re.escape(address) + r"(v[\d.]+)", text), [f"v{__version__}"], name)
+            self.assertIn(f"uv tool install --reinstall {address}vX.Y.Z\n", text, name)
+            self.assertIn("planmap is not on PyPI", text, name)
+            self.assertLess(text.index(f"uv tool install {address}"), text.index("git clone"), name)
+
+
+class WindowsCommandsTest(unittest.TestCase):
+    """The commands the README gives for Windows shells are run by CI as they are written."""
+
+    def test_the_workflow_runs_them(self):
+        readme, workflow = read("README.md"), read(".github/workflows/test.yml")
+        for command in ('$env:PLANMAP_ACTOR = "anna"', "set PLANMAP_ACTOR=anna",
+                        "--append - < notes.md", "Get-Content -Raw -Encoding utf8 notes.md | planmap update",
+                        '--id-pattern "\\bPRJ-\\d+\\b"'):
+            self.assertIn(command, readme)
+            self.assertIn(command, workflow)
+        self.assertIn("rmdir /s /q .planmap", read("INSTALL.md"))
+        self.assertIn("rmdir /s /q .planmap", workflow)
 
 
 class DocsLanguageTest(unittest.TestCase):
