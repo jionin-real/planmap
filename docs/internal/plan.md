@@ -69,6 +69,7 @@ Commit hashes in this file are after the authorship rewrite.
 | P-32 | before v0.4.0: one-command install from GitHub (decision 49), hand-written planmap rules in `setup`, compatibility with older plans (decision 48), the small remarks (import of tables, `(elsewhere)` in replies, `doctor` and Codex TOML, `.claude/CLAUDE.md`, Windows commands) | 5/L = 1.25 | P-31 | accepted | `57048e2`, merge `9569d6e` |
 | P-33 | v0.4.1: read the TOML 1.1 forms that Codex reads (`setup` refuses and `doctor` fails on them), warn about a character dropped at the end of a description, a steadier growth test | 4/S = 4 | P-32 | accepted | `f691ab4`, merge `2a17a0b` |
 | P-34 | for outside readers: no task, review or decision numbers in code and tests, test files named by what they check, the language check covers `docs/internal/` | 2/S = 2 | P-33 | accepted | `05c952d`, merge `64f31c3` |
+| P-35 | v0.4.2: a reviewer closes a task without `force` (decision 51), when a claim's holder last wrote, a hint to release, a rule for handing over to review, `--root` before the command | 5/S = 5 | P-34 | waiting | |
 | U-01 | a mock-up of the local UI for approval | 3/S = 3 | P-23 | waiting | |
 | U-02 | a local server and viewing | 3/M = 1.5 | U-01 | waiting | |
 | U-03 | adding and editing | 4/M = 2 | U-02 | waiting | |
