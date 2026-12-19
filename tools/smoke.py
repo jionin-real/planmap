@@ -17,6 +17,7 @@ import venv
 from pathlib import Path
 
 REPOSITORY = Path(__file__).resolve().parent.parent
+PIP = "26.2.2"
 TOOLS = ["next", "search", "get", "add", "update", "overview"]
 
 
@@ -34,26 +35,12 @@ def install(base: Path, environment) -> Path:
     windows = sys.platform == "win32"
     scripts = base / "venv" / ("Scripts" if windows else "bin")
     python = scripts / ("python.exe" if windows else "python")
-    probe = ("import sys, traceback, runpy\n"
-             "def hook(event, args):\n"
-             "    if event == 'import' and args[0].startswith('encodings.cp'):\n"
-             "        sys.stderr.write('PROBE import ' + args[0] + '\\n' + ''.join(traceback.format_stack()))\n"
-             "sys.addaudithook(hook)\n"
-             "sys.argv = ['pip', 'install', '--no-deps', '--disable-pip-version-check', "
-             "'--target', sys.argv[1], sys.argv[2]]\n"
-             "runpy.run_module('pip', run_name='__main__')\n")
-    try:
-        run([python, "-c", probe, base / "probe", REPOSITORY], base, environment)
-    except SystemExit as error:
-        print(f"PROBE plain: {error}", flush=True)
-    for extra in ({"PYTHONIOENCODING": "utf-8"}, {"PYTHONUTF8": "1"}):
-        try:
-            run([python, "-m", "pip", "install", "--disable-pip-version-check", "--target", base / f"t{len(extra)}{list(extra)[0]}",
-                 REPOSITORY], base, {**environment, **extra})
-            print(f"PROBE {extra}: passed", flush=True)
-        except SystemExit as error:
-            print(f"PROBE {extra}: {error}", flush=True)
-    run([python, "-m", "pip", "install", "-v", "--disable-pip-version-check", REPOSITORY], base, environment)
+    # pip 26.3 stops any import once installation starts. On Windows it writes a console script
+    # launcher as a zip, and zipfile then needs the cp437 codec, which nothing has loaded yet when
+    # every name in the wheel is flagged UTF-8, as uv_build does: the install stops halfway.
+    # The environment cannot change that, so the check runs with the pip before that guard.
+    run([python, "-m", "pip", "install", "--disable-pip-version-check", f"pip=={PIP}"], base, environment)
+    run([python, "-m", "pip", "install", "--disable-pip-version-check", REPOSITORY], base, environment)
     return scripts / ("planmap.exe" if windows else "planmap")
 
 
