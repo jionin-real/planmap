@@ -191,13 +191,20 @@ as it was. These files are seen by their own working copy only; what the working
 copies of a clone share is below. `import` takes none.
 
 - `add` or `update` with `status=in_progress` takes the claim for 240 minutes;
-  repeating it extends the holder's own claim, never shortening it.
+  repeating it extends the holder's own claim, never shortening it. No other change extends
+  it. The reply names the expiry and how to release it (`claim=0`).
 - `update claim=<minutes>` (1 to 10080) sets the expiry that far from now; refused
   unless the task is `in_progress` after the call. `claim=0` releases.
 - Any change of status to something other than `in_progress` releases the claim.
-- While another holder's claim is in force, `claim`, a change of status and
-  `status=in_progress` are refused without `force=true`; the reply then names whom
-  the claim was taken from. Other changes pass with a warning.
+- While another holder's claim is in force, `claim`, `status=in_progress` and a change of
+  status to `idea`, `approved` or `deferred` are refused without `force=true`; the reply then
+  names whom the claim was taken from. A change to `done` or `rejected` passes without `force`
+  and releases the claim, with a warning that names its holder; so does a claim in force in
+  another working copy. Other changes pass with a warning.
+- A refusal or a warning about another holder's claim says when that holder last changed the
+  task, by the journal of this working copy (`last change by <holder> at 13:49Z, 1 h 40 min ago`,
+  or `no change by <holder> in the journal`). The months are read newest first and the search
+  stops at the first that has such an event; a journal that cannot be read gives the second form.
 - Without an actor nothing is claimed.
 - An `approved` task claimed by someone else is not ready.
 - A title that begins like a mark (`(mine)`, `@`, `assumed`, `(elsewhere)`) is

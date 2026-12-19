@@ -645,6 +645,7 @@ Windows differences (examples in this file are written for bash):
 - a file goes through stdin as written in `cmd` (`planmap update T-7K3Q --append - < notes.md`); PowerShell has no `<` redirection, use `Get-Content -Raw -Encoding utf8 notes.md | planmap update T-7K3Q --append -` in PowerShell 7 (Windows PowerShell 5.1 can corrupt non-Latin characters when piping);
 - Windows PowerShell 5.1 does not pass an empty argument `""` to a program, and `""` is how a field is cleared: use PowerShell 7 or `cmd`;
 - `cmd` does not treat single quotes as quotes: write `--id-pattern "\bPRJ-\d+\b"`;
+- installing with pip 26.3 or newer stops halfway on Windows (pip refuses a codec it needs for the `planmap.exe` launcher). Install with uv as above, or first `python -m pip install "pip<26.3"`;
 - use `python` or `py` instead of `python3`;
 - the home directory comes from `USERPROFILE`, not `HOME`;
 - inside `.planmap/`, not only symbolic links but also junctions and any other reparse points are not opened. If files or folders of the plan are such points (possible in cloud-synced folders), planmap refuses to read them.
