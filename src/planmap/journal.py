@@ -226,11 +226,12 @@ def parse_since(value: str | None) -> Since | None:
                        f"such as 2026-12-06T10:00:00.123456Z, got {shown!r}")
 
 
-def read(project, record_id: str | None = None, since: Since | None = None, last: int | None = None) -> Reading:
+def read(project, record_id: str | None = None, since: Since | None = None, last: int | None = None,
+         by: str | None = None) -> Reading:
     """The events of the journal, newest month first so that `last` can stop early.
 
-    `record_id` keeps the events of one record; `since` the months and events it admits;
-    `last` stops after that many events have been found (months are read whole).
+    `record_id` keeps the events of one record; `by` those of one actor; `since` the months and
+    events it admits; `last` stops after that many events have been found (months are read whole).
     """
     result = Reading()
     key = record_id.casefold() if record_id else None
@@ -254,8 +255,23 @@ def read(project, record_id: str | None = None, since: Since | None = None, last
         where = f"{project.base.name}/{FOLDER}/{name}"
         found = _read_file(folder / name, where, result)
         result.events = [e for e in found if (key is None or e.id.casefold() == key)
+                         and (by is None or e.by == by)
                          and (since is None or since.admits(e.t))] + result.events
     return result
+
+
+def last_change(project, record_id: str, actor: str) -> Event | None:
+    """The newest event of one record made by one actor. Reads the newest months only, up to
+    the first that has one; a journal that cannot be read gives None, never an error."""
+    try:
+        events = read(project, record_id, last=1, by=actor).newest_first()
+    except (PlanmapError, OSError, ValueError):
+        return None
+    return events[0] if events else None
+
+
+def parse_time(t: str) -> dt.datetime:
+    return dt.datetime.strptime(t, TIME_FORMAT).replace(tzinfo=dt.timezone.utc)
 
 
 def _read_file(path, where: str, result: Reading) -> list[Event]:

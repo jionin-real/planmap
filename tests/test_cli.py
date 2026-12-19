@@ -331,7 +331,7 @@ class ClaimsTest(CliCase):
     def test_another_holder(self):
         self.put("A", status="in_progress")
         self.ok("update", "A", "--claim", "60", actor="other#2")
-        for arguments in (["update", "A", "--status", "done"], ["update", "A", "--claim", "5"],
+        for arguments in (["update", "A", "--status", "approved"], ["update", "A", "--claim", "5"],
                           ["update", "A", "--status", "in_progress"]):
             self.refused(*arguments, message="claimed by other#2")
         out = self.ok("update", "A", "--status", "done", "--force")

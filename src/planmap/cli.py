@@ -108,7 +108,7 @@ def _add_tool_commands(commands) -> None:
     def command(name: str, summary: str):
         parser = commands.add_parser(name, help=summary, description=summary, allow_abbrev=False,
                                      argument_default=argparse.SUPPRESS)
-        parser.add_argument("--root", default=".", help="where to look for the project")
+        parser.add_argument("--root", default=None, help="where to look for the project")
         parser.set_defaults(run=cmd_tool)
         return parser
 
@@ -179,10 +179,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="planmap",
                                      description="A development plan kept in files of the repository.")
     parser.add_argument("--version", action="version", version=f"planmap {__version__}")
+    parser.add_argument("--root", dest="top_root", default=None, metavar="DIR",
+                        help="where to look for the project, for any command (default: current directory)")
     commands = parser.add_subparsers(dest="command", required=True)
 
     init = commands.add_parser("init", help="create .planmap/ in a project")
-    init.add_argument("--root", default=".", help="project root (default: current directory)")
+    init.add_argument("--root", default=None, help="project root (default: current directory)")
     init.set_defaults(run=cmd_init)
 
     setup = commands.add_parser("setup", help="connect a project to its clients (preview only by default)",
@@ -190,7 +192,7 @@ def build_parser() -> argparse.ArgumentParser:
     setup.add_argument("--client", nargs="+", action="extend", choices=connect.CLIENTS,
                        help="default: claude and codex if they are on PATH")
     setup.add_argument("--write", action="store_true", help="make the changes")
-    setup.add_argument("--root", default=".", help="project root (default: current directory)")
+    setup.add_argument("--root", default=None, help="project root (default: current directory)")
     setup.set_defaults(run=cmd_setup)
 
     imp = commands.add_parser("import", help="import from markdown (preview only by default)")
@@ -202,24 +204,34 @@ def build_parser() -> argparse.ArgumentParser:
     imp.add_argument("--source", action="append",
                      help="original plan: verifies 'source' references and is reconciled with; repeatable")
     imp.add_argument("--id-pattern", help="regular expression of ids in the sources; every match counts")
-    imp.add_argument("--root", default=".", help="where to look for the project")
+    imp.add_argument("--root", default=None, help="where to look for the project")
     imp.set_defaults(run=cmd_import)
 
     check = commands.add_parser("validate", help="check the files in .planmap/")
-    check.add_argument("--root", default=".", help="where to look for the project")
+    check.add_argument("--root", default=None, help="where to look for the project")
     check.set_defaults(run=cmd_validate)
 
     diagnose = commands.add_parser("doctor", help="check the installation and the project's connection files (read-only)")
-    diagnose.add_argument("--root", default=".", help="where to look for the project")
+    diagnose.add_argument("--root", default=None, help="where to look for the project")
     diagnose.set_defaults(run=cmd_doctor)
 
     _add_tool_commands(commands)
 
     serve = commands.add_parser("mcp", help="run the MCP server (stdio)")
-    serve.add_argument("--root", default=".", help="where to look for the project (default: current directory); "
+    serve.add_argument("--root", default=None, help="where to look for the project (default: current directory); "
                        "served only if the current directory is inside that project")
     serve.set_defaults(run=cmd_mcp)
     return parser
+
+
+def _one_root(parser: argparse.ArgumentParser, args):
+    """`planmap --root DIR next` is `planmap next --root DIR`; two different folders are an error."""
+    top, own = args.top_root, getattr(args, "root", None)
+    del args.top_root
+    if top is not None and own is not None and Path(top).resolve() != Path(own).resolve():
+        parser.error(f"--root is given twice with different folders: {top!r} before the command, {own!r} after it")
+    args.root = own if own is not None else top if top is not None else "."
+    return args
 
 
 def _utf8_output() -> None:
@@ -240,7 +252,8 @@ def main(argv: list[str] | None = None) -> int:
     real = sys.stdout, sys.stderr
     sys.stdout, sys.stderr = display.Stream(real[0]), display.Stream(real[1])  # every line passes display.safe
     try:
-        args = build_parser().parse_args(argv)
+        parser = build_parser()
+        args = _one_root(parser, parser.parse_args(argv))
         try:
             return args.run(args)
         except PlanmapError as error:

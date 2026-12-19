@@ -134,14 +134,14 @@ class CliHints(ProjectCase):
     def test_errors_speak_the_cli_words(self):
         self.put("W-1", title="Started", status="approved")
         self.assertEqual(self.cli("update", "W-1", "--status", "in_progress", actor="agent-a")[0], 0)
-        code, out = self.cli("update", "W-1", "--status", "done", actor="agent-b")
+        code, out = self.cli("update", "W-1", "--status", "approved", actor="agent-b")
         self.assertEqual(code, 2)
         self.assertIn("--force overrides", out)
         self.assertNotIn("force=true", out)
         code, out = self.cli("overview", "--since", "2026-01-01")
         self.assertIn("--since goes with --section changes", out)
         with self.assertRaisesRegex(Exception, "force=true overrides"):
-            ops.update_task(self.project, "W-1", status="done", actor="agent-b")
+            ops.update_task(self.project, "W-1", status="approved", actor="agent-b")
         with self.assertRaisesRegex(Exception, "since goes with section=changes"):
             server.call_tool(self.project, "overview", {"since": "2026-01-01"})
 
@@ -168,4 +168,4 @@ class ClaimWithoutProgress(ProjectCase):
         self.put("K-3", status="approved")
         ops.update_reply(self.project, "K-3", status="in_progress", actor="agent-a")
         with self.assertRaisesRegex(Exception, "claimed by agent-a"):
-            ops.update_task(self.project, "K-3", status="done", actor="agent-b")
+            ops.update_task(self.project, "K-3", status="approved", actor="agent-b")

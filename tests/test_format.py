@@ -287,7 +287,7 @@ class ClaimTest(Case):
         self.call("update", id="A", status="in_progress")
         second = self.other()
         before = files(self.root)
-        for arguments in ({"status": "done"}, {"status": "in_progress"}, {"claim": 30}, {"claim": 0},
+        for arguments in ({"status": "deferred"}, {"status": "in_progress"}, {"claim": 30}, {"claim": 0},
                           {"status": "approved", "append": "x"}):
             with self.subTest(arguments):
                 answer = self.as_(second, "update", ok=False, id="A", **arguments)
@@ -627,7 +627,7 @@ class TwoProcessesTest(Case):
         self.put("A", status="approved")
         first, second = Process(self, self.root), Process(self, self.root)
         first.call("update", id="A", status="in_progress")
-        for arguments in ({"status": "done"}, {"status": "in_progress"}, {"claim": 60}):
+        for arguments in ({"status": "idea"}, {"status": "in_progress"}, {"claim": 60}):
             self.assertIn("claimed by tester#", second.call("update", ok=False, id="A", **arguments))
         self.assertIn("warning: A is claimed by", second.call("update", id="A", append="заметка"))
         self.assertIn("claim taken from tester#", second.call("update", id="A", status="done", force=True))
