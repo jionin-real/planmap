@@ -157,13 +157,13 @@ Commit hashes in this file are after the authorship rewrite.
 
 ## v1.0.0
 
-All of these before the release (decision 50). State on 2026-12-08:
+All of these before the release (decision 50). State on 2026-12-19:
 
 | Condition | State |
 |---|---|
-| 4 weeks of real use with no change of the format or the six tools; not before early January 2027 | started with v0.4.0; P-33 does not restart it |
+| 4 weeks of real use with no change of the format or the six tools; not before early January 2027 | started with v0.4.0 on 2026-12-08, so 2027-01-05 at the earliest; P-33 and P-35 do not restart it (no change of format or tool parameters; P-35 lifts a refusal) |
 | no open remark about wrong or lost data | none open since P-33 |
-| tried with live agents on Windows and on macOS | no |
+| tried with live agents on Windows and on macOS | Windows: yes, a real project on Windows 11 through MCP and the command line (report of 2026-12-19); macOS: no |
 | at least one other person installed and set it up by the README without help | no |
 | the README says what is promised not to break, exit codes included | no; the outline is decision 50 |
 
