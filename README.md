@@ -45,7 +45,7 @@ You need Python 3.10+, [uv](https://docs.astral.sh/uv/) and git. Linux, Windows 
 ### 1. Install the program, once
 
 ```bash
-uv tool install git+https://github.com/jionin-real/planmap@v0.4.1
+uv tool install git+https://github.com/jionin-real/planmap@v0.4.2
 ```
 
 planmap is not on PyPI: do not install a package of that name from there.
@@ -57,7 +57,7 @@ If `uv` cannot fetch from the repository, install from a clone instead:
 
 ```bash
 git clone https://github.com/jionin-real/planmap planmap
-git -C planmap checkout v0.4.1
+git -C planmap checkout v0.4.2
 uv tool install ./planmap
 ```
 
@@ -164,12 +164,12 @@ A tool parameter is an option with the same name, `_` replaced by `-` (`body_off
 planmap update T-7K3Q --append - < notes.md
 ```
 
-- The project is searched from the current folder; `--root` gives another starting folder.
+- The project is searched from the current folder; `--root` gives another starting folder, before or after the command (`planmap --root ../shop next` or `planmap next --root ../shop`).
 - Output is always UTF-8. Hints in the answers of the command line are commands to run, such as `planmap next --section ready --offset 10` or `--force`; the MCP server words the same hints as tool calls (`force=true`, `next section=ready offset=10`).
 
 </details>
 
-Who acts is set by the environment variable `PLANMAP_ACTOR`. Without it the command line does not claim a task: `--status in_progress` passes with a warning, and `--claim` with a number of minutes above zero is rejected. Another actor's live claim is bypassed only with `--force`.
+Who acts is set by the environment variable `PLANMAP_ACTOR`. Without it the command line does not claim a task: `--status in_progress` passes with a warning, and `--claim` with a number of minutes above zero is rejected. Another actor's live claim is bypassed only with `--force`, except by `--status done` or `--status rejected`: closing a task releases the claim and the answer says whose it was. Refusals and warnings about a claim say when its holder last changed the task, by the journal.
 
 | Exit code | Meaning |
 |---|---|
@@ -269,7 +269,7 @@ In a git repository, an `update` that takes or releases a claim or changes a sta
 
 - do not offer that task as ready, and list it under `elsewhere` in `next` (and in `get`) with the folder of the copy, the holder and the end of the claim;
 - mark its line `(elsewhere)` in `search` and `overview`; which copy and until when is told by `next` and `get`;
-- refuse to claim it or change its status without `force` while the claim is in force, or when the task is `done`, `rejected` or `deferred` there and that is not merged yet;
+- refuse to claim it or change its status without `force` while the claim is in force (setting `done` or `rejected` passes and takes the record over), or when the task is `done`, `rejected` or `deferred` there and that is not merged yet;
 - only warn when it is `in_progress` there without a claim in force.
 
 <details>
@@ -535,6 +535,7 @@ Codex: delete the `[mcp_servers.planmap]` section from the project's `.codex/con
 - Add new ideas with status `idea`. Move to `approved` only on the user's decision.
 - When you take a task, `update status=in_progress`. A warning "already in_progress" means another chat may be doing it: ask the user.
 - When finished, `update status=done` with `commit`. If the result must be verified after deploy, use `add_checks` with a date.
+- When you stop before finishing, or hand the task over for review, release it: `update claim=0`; for review also set `waits="review"`; whoever closes it clears it: `update status=done waits=""`.
 - What waits for an event or a decision with no date: `update waits="after the deploy"`. Once it has happened, `update waits=""` and, for a check, `add_checks` with a date. If it happens at once, add the dated check and skip `waits`.
 - When you perform a check from `next`, `update check={"n": 1, "status": "passed"}` (or `failed`).
 - For an important decision, `add kind=decision` and give the reason in `description`.
@@ -566,6 +567,7 @@ Also only in the project's own rules file, not in the client's global settings: 
 - Add new ideas with status `idea` (the default). Move to `approved` only on the user's decision.
 - Taking a task: `planmap update ID --status in_progress`. A warning "already in_progress" means another chat may be doing it: ask the user. `--force` only with the user's consent.
 - Finished: `planmap update ID --status done --commit HASH`. If the result must be verified after deploy: `--add-checks YYYY-MM-DD "what to do" "what is expected"`.
+- When you stop before finishing, or hand the task over for review, release it: `planmap update ID --claim 0`; for review also set `--waits "review"`; whoever closes it clears it: `planmap update ID --status done --waits ""`.
 - What waits for an event or a decision with no date: `planmap update ID --waits "after the deploy"`. Once it has happened, `planmap update ID --waits ""` and, for a check, `--add-checks` with a date. If it happens at once, add the dated check and skip `--waits`.
 - When you perform a check from `next`: `planmap update ID --check 1 passed` (or `failed`).
 - For an important decision: `planmap add "what was decided" --kind decision --description "why"`.
@@ -613,6 +615,8 @@ uv tool install --reinstall ./planmap
 Projects do not need to be connected again. Chats that are already open pick up the new version after the server restarts.
 
 To bring the rules block of a project up to date, run `planmap setup` in it again, with the same `--client` values, and then with `--write`. It replaces only what stands between the marker lines (a name you put in place of `<name>` is kept). A block pasted without the marker lines is left as it is: `setup` prints the current one for you to put in its place.
+
+After updating to 0.4.2, run `planmap setup` in each project as above to get the new line of the rules block: release a task you stop working on or hand over for review.
 
 After updating from 0.2.0, replace the [rules block for agents](#rules-block-for-agents) in the project with the current one: it has two new lines. Version 0.2.0 does not see the records that [working copies of one clone](#working-copies-of-one-clone) share, so update every installation that works with the same clone.
 

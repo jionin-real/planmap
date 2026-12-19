@@ -634,17 +634,44 @@ def render_similar(snapshot: Snapshot, matches: list, me: str | None = None, cli
                       f"Update one of them, or repeat with {'--force' if cli else 'force=true'} if this is different."])
 
 
-def render_updated(snapshot: Snapshot, task: Task, warnings: list[str], me: str | None = None) -> str:
+def render_updated(snapshot: Snapshot, task: Task, warnings: list[str], me: str | None = None,
+                   cli: bool = False) -> str:
     graph = Graph(snapshot, me)
     lines = [f"updated {task_line(graph, task)}", f"rev: {task.rev}"]
     claim = graph.claim(task)
     if claim and not graph.foreign_claim(task):
-        lines.append(f"claim: yours until {claim.until}")
+        lines.append(f"claim: yours until {claim.until}; {release_hint(task.id, cli)}")
     return "\n".join(lines + warning_lines(warnings))
 
 
 def since_error(cli: bool) -> str:
     return "--since goes with --section changes" if cli else "since goes with section=changes"
+
+
+def _ago(delta: dt.timedelta) -> str:
+    minutes = max(0, int(delta.total_seconds() // 60))
+    if minutes < 1:
+        return "less than a minute ago"
+    days, minutes = divmod(minutes, 24 * 60)
+    hours, minutes = divmod(minutes, 60)
+    if days:
+        return f"{days} d {hours} h ago" if hours else f"{days} d ago"
+    if hours:
+        return f"{hours} h {minutes} min ago" if minutes else f"{hours} h ago"
+    return f"{minutes} min ago"
+
+
+def last_change_text(holder: str, event: journal.Event | None, now: dt.datetime) -> str:
+    """When the holder of a claim last changed the task, by the journal: is the claim still worked on?"""
+    if event is None:
+        return f"no change by {holder} in the journal"
+    when = journal.parse_time(event.t)
+    shown = when.strftime("%H:%MZ") if when.date() == now.date() else when.strftime("%Y-%m-%d %H:%MZ")
+    return f"last change by {holder} at {shown}, {_ago(now - when)}"
+
+
+def release_hint(task_id: str, cli: bool) -> str:
+    return f"release with {hint(cli, 'claim=0', 'update', id=task_id, claim=0)}"
 
 
 def claimed_hint(cli: bool) -> str:

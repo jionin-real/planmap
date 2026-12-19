@@ -136,7 +136,7 @@ class TwoCopiesTest(Copies):
         error = self.refused(self.b, "update", "T-1", "--status", "in_progress", actor=name_b)
         self.assertEqual(error, f"error: T-1 is claimed in another working copy {self.a} by {name_a} "
                                 f"until {until}; nothing changed, --force overrides\n")
-        for arguments in (("--status", "done"), ("--status", "idea"), ("--claim", "60"), ("--claim", "0")):
+        for arguments in (("--status", "deferred"), ("--status", "idea"), ("--claim", "60"), ("--claim", "0")):
             self.assertIn("nothing changed", self.refused(self.b, "update", "T-1", *arguments, actor=name_b))
         after = tree(self.base)
         changed = {name for name in before.keys() | after.keys() if before.get(name) != after.get(name)}
@@ -299,7 +299,7 @@ class TwoCopiesTest(Copies):
         text = path.read_text(encoding="utf-8").replace(str(self.tree_a), odd)
         path.write_text(text, encoding="utf-8", newline="\n")
         for answer in (self.elsewhere(self.b), self.ok(self.b, "get", "T-1"),
-                       self.refused(self.b, "update", "T-1", "--status", "done")):
+                       self.refused(self.b, "update", "T-1", "--status", "deferred")):
             self.assertIn("odd?[31m?name?x", answer)
             self.assertNotIn("\\x1b", answer)
 

@@ -55,6 +55,12 @@ def _claimed(task_id: str, claim: Claim) -> str:
     return f"{task_id} is claimed by {claim.holder} until {claim.until}"
 
 
+def _activity(project: store.Project, task_id: str, claim: Claim) -> str:
+    """When the holder last changed this task, so a caller can tell a claim worked on from a left one."""
+    return query.last_change_text(claim.holder, journal.last_change(project, task_id, claim.holder),
+                                  model.utc_now())
+
+
 def _journal(notes: list[str] | None, project: store.Project, events: list) -> None:
     """Record the events; a failure becomes a warning, the change stands."""
     warning = journal.write(project, events)
@@ -191,7 +197,8 @@ def add_task(project: store.Project, title: str, *, task_id: str | None = None, 
             # A claim can outlive its file, for instance after a switch of branches.
             other = Graph(snapshot, actor).foreign_claim(task)
             if other:
-                raise PlanmapError(f"{_claimed(task.id, other)}; use another id")
+                raise PlanmapError(f"{_claimed(task.id, other)} ({_activity(project, task.id, other)}); "
+                                   "use another id")
             claim = _claim_for(actor, CLAIM_MINUTES)
         with project.claiming(task.id, claim):
             project.save(task, create=True)
@@ -228,6 +235,8 @@ def update_task(project: store.Project, task_id: str, *, rev: str | None = None,
 
     Someone else's claim guards the status and the claim itself unless `force`. So does what
     another working copy of the clone left: its claim in force, or a task it has closed or put off.
+    Closing (`done` or `rejected`) passes over a claim in force, here or in another copy, and
+    releases it: a task is usually closed by whoever reviews it, not by the chat that took it.
     """
     if not fields and claim is None and not confirm:
         raise PlanmapError("nothing to change")
@@ -263,11 +272,16 @@ def update_task(project: store.Project, task_id: str, *, rev: str | None = None,
         takes = status == "in_progress"
         moves = status is not None and status != task.status
         touches_claim = claim is not None or takes or moves
-        if foreign and touches_claim and not force:
-            raise PlanmapError(f"{_claimed(task.id, foreign)}; nothing changed, {query.claimed_hint(cli)}")
+        closes = status in CLOSED_STATUSES
+        activity = _activity(project, task.id, foreign) if foreign else ""
+        if foreign and touches_claim and not force and not closes:
+            raise PlanmapError(f"{_claimed(task.id, foreign)} ({activity}); nothing changed, "
+                               f"{query.claimed_hint(cli)}")
         away = peers.other(task)
-        guarded = away is not None and (away.state != "in_progress" or away.live(model.utc_now()))
-        if guarded and touches_claim and not force:
+        away_live = away is not None and away.live(model.utc_now())
+        guarded = away is not None and (away.state != "in_progress" or away_live)
+        closes_over = bool(not force and closes and (foreign or (guarded and away_live)))
+        if guarded and touches_claim and not force and not (closes and away_live):
             raise PlanmapError(
                 f"{query.elsewhere_text(task.id, away)}; nothing changed, {query.claimed_hint(cli)}")
 
@@ -349,12 +363,14 @@ def update_task(project: store.Project, task_id: str, *, rev: str | None = None,
         if release and not project.remove_claim(task.id):
             warnings.append("the claim file could not be removed, run 'planmap validate'")
         if foreign:
-            if touches_claim:
-                warnings.append(f"claim taken from {foreign.holder}")
+            if closes_over:
+                warnings.append(f"released the claim of {foreign.holder}, held until {foreign.until} ({activity})")
+            elif touches_claim:
+                warnings.append(f"claim taken from {foreign.holder} ({activity})")
             else:
-                warnings.append(_claimed(task.id, foreign))
-        # force replaces the other copy's record even when the status stays as it was.
-        replaces = bool(force and writing and away)
+                warnings.append(f"{_claimed(task.id, foreign)} ({activity})")
+        # force replaces the other copy's record even when the status stays as it was; so does closing.
+        replaces = bool((force or closes_over) and writing and away)
         if away:
             text = query.elsewhere_text(task.id, away)
             warnings.append(f"overridden: {text}" if guarded and replaces else text)
@@ -399,4 +415,4 @@ def update_reply(project: store.Project, task_id: str, *, actor: str | None = No
     task, warnings = update_task(project, task_id, actor=actor, cli=cli, **fields)
     if fields.get("status") == "in_progress" and not actor:
         warnings.append(NO_CLAIM)
-    return query.render_updated(shared.load(project), task, _last(warnings), actor)
+    return query.render_updated(shared.load(project), task, _last(warnings), actor, cli)

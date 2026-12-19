@@ -157,7 +157,7 @@ class ModernTest(ServerCase):
         self.assertRegex(self.holder("B"), "^beta" + suffix)
         self.assertEqual(self.holder("C"), self.holder("A"))
         self.assertRegex(self.holder("D"), "^mcp" + suffix)
-        self.assertIn("claimed by", self.tool("update", "beta", ok=False, id="A", status="done"))
+        self.assertIn("claimed by", self.tool("update", "beta", ok=False, id="A", status="approved"))
         self.tool("update", "alpha app", id="A", status="done")
 
     def test_mixed_order(self):

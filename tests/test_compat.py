@@ -130,7 +130,7 @@ class OldPlan(Isolated):
                 root = self.project(version)
                 self.environment_actor("pia")
                 before = tree(root / ".planmap")
-                self.assertIn("claimed by otto", self.ran(root, "update", "C-TAKEN", "--status", "done", code=2))
+                self.assertIn("claimed by otto", self.ran(root, "update", "C-TAKEN", "--status", "approved", code=2))
                 self.assertEqual({k: v for k, v in tree(root / ".planmap").items() if k != ".lock"}, before)
                 out = self.ran(root, "update", "C-TAKEN", "--append", "A note from pia.")
                 self.assertIn("claimed by otto", out)
