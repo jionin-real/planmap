@@ -535,7 +535,7 @@ Codex: delete the `[mcp_servers.planmap]` section from the project's `.codex/con
 - Add new ideas with status `idea`. Move to `approved` only on the user's decision.
 - When you take a task, `update status=in_progress`. A warning "already in_progress" means another chat may be doing it: ask the user.
 - When finished, `update status=done` with `commit`. If the result must be verified after deploy, use `add_checks` with a date.
-- When you stop before finishing, or hand the task over for review, release it: `update claim=0`; for review also set `waits="review"`.
+- When you stop before finishing, or hand the task over for review, release it: `update claim=0`; for review also set `waits="review"`; whoever closes it clears it: `update status=done waits=""`.
 - What waits for an event or a decision with no date: `update waits="after the deploy"`. Once it has happened, `update waits=""` and, for a check, `add_checks` with a date. If it happens at once, add the dated check and skip `waits`.
 - When you perform a check from `next`, `update check={"n": 1, "status": "passed"}` (or `failed`).
 - For an important decision, `add kind=decision` and give the reason in `description`.
@@ -567,7 +567,7 @@ Also only in the project's own rules file, not in the client's global settings: 
 - Add new ideas with status `idea` (the default). Move to `approved` only on the user's decision.
 - Taking a task: `planmap update ID --status in_progress`. A warning "already in_progress" means another chat may be doing it: ask the user. `--force` only with the user's consent.
 - Finished: `planmap update ID --status done --commit HASH`. If the result must be verified after deploy: `--add-checks YYYY-MM-DD "what to do" "what is expected"`.
-- When you stop before finishing, or hand the task over for review, release it: `planmap update ID --claim 0`; for review also set `--waits "review"`.
+- When you stop before finishing, or hand the task over for review, release it: `planmap update ID --claim 0`; for review also set `--waits "review"`; whoever closes it clears it: `planmap update ID --status done --waits ""`.
 - What waits for an event or a decision with no date: `planmap update ID --waits "after the deploy"`. Once it has happened, `planmap update ID --waits ""` and, for a check, `--add-checks` with a date. If it happens at once, add the dated check and skip `--waits`.
 - When you perform a check from `next`: `planmap update ID --check 1 passed` (or `failed`).
 - For an important decision: `planmap add "what was decided" --kind decision --description "why"`.

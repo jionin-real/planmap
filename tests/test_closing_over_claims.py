@@ -236,8 +236,10 @@ class RootBeforeTheCommandTest(Cli):
 
 class RulesLineTest(ProjectCase):
     def test_the_new_line_in_both_variants_and_the_copies(self):
-        self.assertIn("release it: `update claim=0`; for review also set `waits=\"review\"`.", connect.MCP_RULES)
-        self.assertIn("release it: `planmap update ID --claim 0`; for review also set `--waits \"review\"`.",
+        self.assertIn("release it: `update claim=0`; for review also set `waits=\"review\"`; "
+                      "whoever closes it clears it: `update status=done waits=\"\"`.", connect.MCP_RULES)
+        self.assertIn("release it: `planmap update ID --claim 0`; for review also set `--waits \"review\"`; "
+                      "whoever closes it clears it: `planmap update ID --status done --waits \"\"`.",
                       connect.CLI_RULES)
         here = Path(__file__).resolve().parent.parent
         for name in ("README.md", "INSTALL.md"):

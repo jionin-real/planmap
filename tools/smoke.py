@@ -34,7 +34,7 @@ def install(base: Path, environment) -> Path:
     windows = sys.platform == "win32"
     scripts = base / "venv" / ("Scripts" if windows else "bin")
     python = scripts / ("python.exe" if windows else "python")
-    run([python, "-m", "pip", "install", "--disable-pip-version-check", REPOSITORY], base, environment)
+    run([python, "-m", "pip", "install", "-v", "--disable-pip-version-check", REPOSITORY], base, environment)
     return scripts / ("planmap.exe" if windows else "planmap")
 
 
