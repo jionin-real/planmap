@@ -24,7 +24,7 @@ META_VERSION, META_CAPABILITIES = f"{META}protocolVersion", f"{META}clientCapabi
 UNSUPPORTED_VERSION = -32022
 MAX_LINE = 16 * 1024 * 1024  # bytes in one message; a longer line is read and thrown away in pieces
 DRAIN_CHUNK = 64 * 1024
-ONE_LINE_ARGUMENTS = ("title", "roi_reason", "waits", "commit", "do", "expect")
+ONE_LINE_ARGUMENTS = ("title", "roi_reason", "waits", "commit", "do", "expect", "place")
 BODY_ARGUMENTS = ("description", "append")
 # The tool list and the instructions follow the files on disk, and no change is announced.
 CACHE = {"ttlMs": 0, "cacheScope": "private"}
@@ -62,13 +62,14 @@ def _object(properties: dict, required: tuple = ()) -> dict:
 
 PAGING = {"limit": _int(f"default {query.DEFAULT_LIMIT}, max {query.MAX_LIMIT}"), "offset": _int()}
 STATUS = _str(enum=list(STATUSES))
-CHECK = _object({"due": _str("YYYY-MM-DD"), "do": _str(), "expect": _str()}, ("due", "do"))
+CHECK = _object({"due": _str("YYYY-MM-DD"), "do": _str(), "expect": _str(), "place": _str()}, ("due", "do"))
 TASK_FIELDS = {
     "parent": _str("id of the containing task"),
     "value": _int("user or app benefit, 1-5"),
     "effort": _str(enum=list(EFFORTS)),
     "roi_reason": _str("one line"),
-    "waits": _str("awaited event or decision; not ready"),
+    "waits": _str("awaited event or decision; not ready; \"review\": hand over, frees your claim"),
+    "place": _str("where: windows, phone, user"),
     "origin": _str("who proposed it", enum=list(ORIGINS)),
 }
 
@@ -76,7 +77,8 @@ TOOLS = [
     {
         "name": "next",
         "description": "What to do now: due post-deploy checks, tasks in progress, ready tasks by ROI, ideas to decide.",
-        "inputSchema": _object({"section": _str(enum=["checks", "in_progress", "elsewhere", "waiting", "ready", "ideas"]), **PAGING}),
+        "inputSchema": _object({"section": _str(enum=["checks", "in_progress", "elsewhere", "waiting", "ready", "ideas"]),
+                                "place": _str("only this place, future checks too"), **PAGING}),
     },
     {
         "name": "search",
@@ -111,7 +113,7 @@ TOOLS = [
     },
     {
         "name": "update",
-        "description": "Change a task; only passed fields change. Clear: \"\" for parent, effort, roi_reason, waits, origin, commit; 0 for value.",
+        "description": "Change a task; only passed fields change. Clear: \"\" for parent, effort, roi_reason, waits, place, origin, commit; 0 for value.",
         "inputSchema": _object({
             "id": _str(),
             "status": STATUS,
@@ -126,7 +128,8 @@ TOOLS = [
             "depends_remove": _list(_str()),
             "commit": _str("hash that finished it"),
             "add_checks": _list(CHECK),
-            "check": _object({"n": _int("check number"), "status": _str(enum=list(CHECK_STATUSES))}, ("n", "status")),
+            "check": _object({"n": _int("check number"), "status": _str(enum=list(CHECK_STATUSES)),
+                              "place": _str()}, ("n",)),
             "claim": _int("minutes to hold; 0 frees"),
             "force": {"type": "boolean", "description": "override others' claim"},
             "confirm": {"type": "boolean", "description": "clear 'assumed'"},

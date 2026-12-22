@@ -447,14 +447,15 @@ class DueCheck:
     check: Check
 
 
-def due_checks(snapshot: Snapshot, today: dt.date) -> list[DueCheck]:
-    """Pending checks whose date has come, oldest first."""
+def due_checks(snapshot: Snapshot, today: dt.date, place: str | None = None) -> list[DueCheck]:
+    """Pending checks whose date has come, oldest first. With `place`: all pending ones of that
+    place, future ones too; a check without a place of its own has the place of its task."""
     limit = today.isoformat()
     found = [
         DueCheck(task, number, check)
         for task in snapshot.tasks.values()
         if task.status != "rejected"
         for number, check in enumerate(task.checks, 1)
-        if check.status == "pending" and check.due <= limit
+        if check.status == "pending" and (check.due <= limit if place is None else model.same_place(check.place or task.place, place))
     ]
     return sorted(found, key=lambda item: (item.check.due, item.task.id, item.number))

@@ -44,6 +44,8 @@ def validate(project: Project) -> tuple[Snapshot, list[str], list[str]]:
             "without it; remove it from the file" for name, char in record.trimmed)
         warnings.extend(f"{record.id}: '{item.key}' cannot be used and is kept as written: {item.reason}"
                         for item in record.misread)
+        warnings.extend(f"{record.id}: 'place' of check #{number} cannot be used and is kept as written: {check.misread}"
+                        for number, check in enumerate(getattr(record, "checks", ()), 1) if check.misread)
         if record.dropped_end:
             warnings.append(
                 f"{record.id}: description ends with the forbidden character U+{ord(record.dropped_end):04X}, "

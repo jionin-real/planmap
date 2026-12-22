@@ -27,14 +27,14 @@ class OriginTest(BothWays):
     def test_set_shown_and_cleared(self):
         self.ok("add", "Invented tide alarm", "--id", "A-1", "--origin", "user")
         self.mcp("add", title="Another moon phase", id="A-2", origin="agent")
-        self.assertIn("\ncreated: ", self.path("A-1").read_text())
-        self.assertIn("\norigin: user\nclosed:", self.path("A-1").read_text())
+        self.assertIn("\ncreated: ", self.text("A-1"))
+        self.assertIn("\norigin: user\nclosed:", self.text("A-1"))
         self.assertIn("origin: user", self.mcp("get", id="A-1").splitlines())
         self.assertIn("origin: agent", self.ok("get", "A-2").splitlines())
         self.mcp("update", id="A-1", origin="")
         self.ok("update", "A-2", "--origin", "")
         for name in ("A-1", "A-2"):
-            self.assertNotIn("origin", self.path(name).read_text())
+            self.assertNotIn("origin", self.text(name))
 
     def test_other_values_are_refused(self):
         self.put("A-1")
@@ -63,10 +63,10 @@ class OriginTest(BothWays):
                 self.assertIn("warning: A-1: 'origin' cannot be used and is kept as written: ", out)
                 self.assertIn("errors: 0", out)
                 self.mcp("update", id="A-1", value=3)
-                self.assertIn(f"\n{lines}\n---\n", self.path("A-1").read_text())
+                self.assertIn(f"\n{lines}\n---\n", self.text("A-1"))
                 answer = self.mcp("update", id="A-1", origin="user")  # a value takes the place of the lines
                 self.assertIn("warning: no rev given, replaced origin ", answer)
-                text = self.path("A-1").read_text()
+                text = self.text("A-1")
                 self.assertEqual(text.count("origin:"), 1)
                 self.assertEqual(self.task("A-1").origin, "user")
                 self.assertIn("warnings: 0", self.ok("validate"))
@@ -76,7 +76,7 @@ class OriginTest(BothWays):
         self.put("A-1")
         self.add_lines("A-1", "note: one\norigin: boss\n# a remark\ntags:\n  - sea")
         self.mcp("update", id="A-1", origin="")
-        self.assertIn("\nnote: one\n# a remark\ntags:\n  - sea\n---\n", self.path("A-1").read_text())
+        self.assertIn("\nnote: one\n# a remark\ntags:\n  - sea\n---\n", self.text("A-1"))
 
 
 class IdeasTest(BothWays):

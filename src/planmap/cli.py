@@ -78,11 +78,14 @@ def tool_arguments(args) -> dict:
         except UnicodeDecodeError:
             raise PlanmapError("stdin is not valid UTF-8") from None
     for name in ("checks", "add_checks"):
-        if name in values:
-            values[name] = [dict(zip(("due", "do", "expect"), item)) for item in values[name]]
-    if "check" in values:
-        number, status = values["check"]
-        values["check"] = {"n": _integer(number), "status": status}
+        if name in values:  # --checks-at and --add-checks-at give the place first
+            values[name] = [dict(zip(("place", "due", "do", "expect")[-len(item):], item)) for item in values[name]]
+    given = [("status", values.pop("check", None)), ("place", values.pop("check_place", None))]
+    given = [(name, *pair) for name, pair in given if pair]
+    if given:
+        if len({number for _, number, _ in given}) > 1:
+            raise PlanmapError("--check and --check-place name different checks; one check per command")
+        values["check"] = {"n": _integer(given[0][1]), **{name: value for name, _, value in given}}
     return values
 
 
@@ -123,15 +126,19 @@ def _add_tool_commands(commands) -> None:
         parser.add_argument("--effort", help="S, M or L")
         parser.add_argument("--roi-reason", help="one line")
         parser.add_argument("--waits", help="event or decision it waits for; not ready while set")
+        parser.add_argument("--place", help="where it is done, one label: windows, phone, user")
         parser.add_argument("--origin", help="who proposed it: user or agent")
         parser.add_argument("--force", action="store_true")
 
     def checks(parser, key: str):
         parser.add_argument(key, nargs=3, action="append", metavar=("DUE", "DO", "EXPECT"),
                             help="to verify after deploy; DUE is YYYY-MM-DD, EXPECT may be \"\"; repeatable")
+        parser.add_argument(f"{key}-at", nargs=4, action="append", dest=key[2:].replace("-", "_"),
+                            metavar=("PLACE", "DUE", "DO", "EXPECT"), help=f"as {key}, made at PLACE; repeatable")
 
     nxt = command("next", "what to do now")
     nxt.add_argument("--section", help="checks, in_progress, elsewhere, waiting, ready or ideas")
+    nxt.add_argument("--place", help="only this place, with its future checks")
     paging(nxt)
 
     search = command("search", "find tasks and decisions")
@@ -167,6 +174,8 @@ def _add_tool_commands(commands) -> None:
     checks(update, "--add-checks")
     update.add_argument("--check", nargs=2, action=_Once, metavar=("N", "STATUS"),
                         help="set the status of check number N")
+    update.add_argument("--check-place", nargs=2, action=_Once, metavar=("N", "PLACE"),
+                        help="set where check number N is made")
     update.add_argument("--claim", type=_integer, help="minutes to hold; 0 frees")
     update.add_argument("--confirm", action="store_true", help="clear 'assumed'")
 

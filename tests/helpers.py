@@ -140,6 +140,9 @@ class BothWays(ProjectCase):
     def path(self, record_id, folder="tasks"):
         return self.root / ".planmap" / folder / f"{record_id}.md"
 
+    def text(self, record_id, folder="tasks"):
+        return self.path(record_id, folder).read_bytes().decode()
+
     def task(self, task_id):
         return self.project.load().task(task_id)
 

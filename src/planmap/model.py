@@ -18,6 +18,8 @@ VALUE_MIN, VALUE_MAX = 1, 5
 CHECK_STATUSES = ("pending", "passed", "failed")
 BASES = ("assumed",)
 ORIGINS = ("user", "agent")
+PLACE_MAX = 40
+REVIEW = "review"  # the one value of `waits` with a meaning of its own: handed over for review
 ACTOR_MAX = 40
 ACTOR_PUNCTUATION = "._-@#+"
 
@@ -50,7 +52,7 @@ CLAIM_TIME = "%Y-%m-%dT%H:%M:%SZ"
 CLAIM_TEXT = re.compile(r"holder: (\S+)\nexpires: ([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)\n?")
 
 TASK_KEYS = (
-    "id", "title", "status", "parent", "depends_on", "waits", "value", "effort",
+    "id", "title", "status", "parent", "depends_on", "waits", "place", "value", "effort",
     "roi_reason", "created", "created_by", "origin", "closed", "closed_by", "commit", "basis", "source", "checks",
 )
 DECISION_KEYS = ("id", "title", "date", "source")
@@ -96,6 +98,22 @@ def check_line(value: str | None, field: str) -> str | None:
         if found:
             _refuse(found, field)
     return value
+
+
+def check_place(value: str | None, field: str = "place") -> str | None:
+    """One short label: where a task is done or a check is made."""
+    place = one_line(value, field)
+    if place and len(place) > PLACE_MAX:
+        raise PlanmapError(f"{field} must be one short label, up to {PLACE_MAX} characters")
+    return place
+
+
+def same_place(first: str | None, second: str | None) -> bool:
+    return bool(first and second) and first.casefold() == second.casefold()
+
+
+def is_review(waits: str | None) -> bool:
+    return isinstance(waits, str) and waits.strip(SPACE_CHARS).casefold() == REVIEW
 
 
 def clean_body(value: str | None, field: str = "description") -> str:
@@ -216,6 +234,8 @@ class Check:
     expect: str | None = None
     status: str = "pending"
     extra: list[tuple[str, str]] = field(default_factory=list)
+    place: str | None = None
+    misread: str = ""  # why a `place` left in `extra` cannot be used
 
 
 @dataclass
@@ -243,6 +263,7 @@ class Task:
     trimmed: tuple[tuple[str, str], ...] = ()  # (field, character) that reading the file dropped
     dropped_end: str = ""  # a forbidden character that reading dropped from the end of the description
     origin: str | None = None  # who proposed it
+    place: str | None = None  # where it is done, and its checks that name no place are made
     misread: list[Misread] = field(default_factory=list)
 
     @property
@@ -271,8 +292,15 @@ def _read_origin(inline: str, block: list[str]) -> str | None:
     return check_choice(origin, ORIGINS, "origin") if origin else None
 
 
+def _read_place(inline: str, block: list[str] | None = None) -> str | None:
+    if inline.startswith(("[", "{")):
+        raise PlanmapError("place must be one short label, not a list")
+    place = check_line(_scalar({"place": (inline, block or [])}, "place"), "place")
+    return check_place(place)
+
+
 # Keys that came after the first versions: a value of the wrong kind must not make a file unreadable.
-_LATER_TASK_KEYS = {"origin": _read_origin}
+_LATER_TASK_KEYS = {"origin": _read_origin, "place": _read_place}
 
 
 def _read_entries(text: str, known: tuple[str, ...], later: dict):
@@ -394,8 +422,15 @@ def _source_lines(source: list[str]) -> list[str]:
 def _parse_check(pairs: list[tuple[str, str]]) -> Check:
     known: dict[str, str | None] = {}
     extra = []
+    place, misread = None, ""
     for key, raw in pairs:
-        if key in ("due", "do", "expect", "status"):
+        if key == "place":
+            try:
+                place = _read_place(raw)
+            except PlanmapError as error:
+                misread = str(error)
+                extra.append((key, raw))
+        elif key in ("due", "do", "expect", "status"):
             known[key] = fm.decode_scalar(raw)
         else:
             extra.append((key, raw))
@@ -407,6 +442,8 @@ def _parse_check(pairs: list[tuple[str, str]]) -> Check:
         expect=check_line(known.get("expect"), "check expect"),
         status=check_choice(known.get("status") or "pending", CHECK_STATUSES, "check status"),
         extra=extra,
+        place=place,
+        misread=misread,
     )
 
 
@@ -430,6 +467,7 @@ def serialize_task(task: Task) -> str:
         f"parent: {enc(task.parent)}",
         f"depends_on: [{', '.join(enc(item) for item in task.depends_on)}]",
         *([f"waits: {enc(task.waits)}"] if task.waits else []),
+        *([f"place: {enc(task.place)}"] if task.place else []),
         f"value: {'' if task.value is None else task.value}",
         f"effort: {task.effort or ''}",
         f"roi_reason: {enc(task.roi_reason)}",
@@ -449,6 +487,8 @@ def serialize_task(task: Task) -> str:
             lines.append(f"    do: {enc(check.do)}")
             lines.append(f"    expect: {enc(check.expect)}")
             lines.append(f"    status: {check.status}")
+            if check.place:
+                lines.append(f"    place: {enc(check.place)}")
             lines.extend(f"    {key}: {raw}" for key, raw in check.extra)
     else:
         lines.append("checks: []")

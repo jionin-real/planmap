@@ -37,12 +37,18 @@ def subcommands() -> dict:
     return action.choices
 
 
+# The place of a check has keys of its own, so that the older ones keep their number of values.
+PLACE_KEYS = {"checks": "--checks-at", "add_checks": "--add-checks-at", "check": "--check-place"}
+
+
 def missing_keys(tools) -> list[str]:
     """Tool parameters that have no key of the expected form in their command."""
     commands, missing = subcommands(), []
     for tool in tools:
         name = tool["name"]
-        actions = {a.dest: a for a in commands[name]._actions} if name in commands else {}
+        options = commands[name]._option_string_actions if name in commands else {}
+        actions = {a.dest: a for a in commands[name]._actions
+                   if not set(a.option_strings) & set(PLACE_KEYS.values())} if name in commands else {}
         for parameter, schema in tool["inputSchema"]["properties"].items():
             action = actions.get(parameter)
             if action is None:
@@ -57,10 +63,13 @@ def missing_keys(tools) -> list[str]:
                 ok = ok and action.nargs == 0
             elif kind == "array":
                 ok = ok and isinstance(action, argparse._AppendAction)
-                ok = ok and action.nargs == (len(schema["items"]["properties"])
+                ok = ok and action.nargs == (len(schema["items"]["properties"]) - 1
                                              if schema["items"]["type"] == "object" else None)
             elif kind == "object":
-                ok = ok and action.nargs == len(schema["properties"])
+                ok = ok and action.nargs == len(schema["properties"]) - 1
+            if parameter in PLACE_KEYS:
+                at = options.get(PLACE_KEYS[parameter])
+                ok = ok and at is not None and at.nargs == (4 if kind == "array" else 2)
             if not ok:
                 missing.append(f"{name}.{parameter}")
     return missing
@@ -137,7 +146,7 @@ class KeysTest(unittest.TestCase):
     def test_no_keys_beyond_the_parameters(self):
         commands = subcommands()
         for tool in server.TOOLS:
-            keys = {a.dest for a in commands[tool["name"]]._actions} - {"help", "root"}
+            keys = {a.dest for a in commands[tool["name"]]._actions} - {"help", "root", "check_place"}
             self.assertEqual(keys, set(tool["inputSchema"]["properties"]), tool["name"])
 
 

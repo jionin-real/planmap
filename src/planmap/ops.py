@@ -106,7 +106,22 @@ def build_check(data: dict) -> Check:
         do=do,
         expect=model.one_line(data.get("expect")),
         status=model.check_choice(data.get("status") or "pending", model.CHECK_STATUSES, "check status"),
+        place=model.check_place(data.get("place"), "check place"),
     )
+
+
+def _change_check(task: Task, change: dict) -> None:
+    number = change.get("n")
+    if not isinstance(number, int) or not 1 <= number <= len(task.checks):
+        raise PlanmapError(f"{task.id} has {len(task.checks)} checks, there is no #{number}")
+    if "status" not in change and "place" not in change:
+        raise PlanmapError("check needs a status or a place")
+    check = task.checks[number - 1]
+    if "status" in change:
+        check.status = model.check_choice(change["status"], model.CHECK_STATUSES, "check status")
+    if "place" in change:
+        check.place, check.misread = model.check_place(change["place"], "check place"), ""
+        check.extra = [pair for pair in check.extra if pair[0] != "place"]
 
 
 def _apply_simple_fields(task: Task, fields: dict) -> None:
@@ -121,6 +136,9 @@ def _apply_simple_fields(task: Task, fields: dict) -> None:
         task.roi_reason = model.one_line(fields["roi_reason"])
     if "waits" in fields:
         task.waits = model.one_line(fields["waits"], "waits")
+    if "place" in fields:
+        model.replace_misread(task, "place")
+        task.place = model.check_place(fields["place"])
     if "origin" in fields:
         model.replace_misread(task, "origin")
         task.origin = model.check_choice(fields["origin"], model.ORIGINS, "origin") if fields["origin"] else None
@@ -129,16 +147,24 @@ def _apply_simple_fields(task: Task, fields: dict) -> None:
 
 
 REPLACED_CHARS = 60
-REPLACED_FIELDS = ("title", "parent", "value", "effort", "roi_reason", "commit", "waits", "origin")
+REPLACED_FIELDS = ("title", "parent", "value", "effort", "roi_reason", "commit", "waits", "origin", "place")
 
 
-def _replaced(old: Task, task: Task, fields: dict) -> list[str]:
-    """What an update without `rev` overwrote: one warning per field, with the old value."""
-    out = []
+def _replaced(project: store.Project, old: Task, task: Task, fields: dict, actor: str | None) -> list[str]:
+    """What an update without `rev` overwrote: one warning per field, with the old value.
+
+    Not for a cleared `waits` (what it waited for has happened), nor for a value that this same
+    actor left there, by the journal.
+    """
+    replaced = {}
     for name in REPLACED_FIELDS:
         before = getattr(old, name) or ", ".join(item.text for item in old.misread if item.key == name)
         if name in fields and before not in (None, "") and before != getattr(task, name):
-            out.append(f'no rev given, replaced {name} "{query.clip(str(before), REPLACED_CHARS)}"')
+            if name != "waits" or task.waits:
+                replaced[name] = str(before)
+    last = journal.last_changes(project, task.id, list(replaced)) if replaced and actor else {}
+    out = [f'no rev given, replaced {name} "{query.clip(before, REPLACED_CHARS)}"'
+           for name, before in replaced.items() if not journal.left_by(last.get(name), name, before, actor)]
     dropped = [item for item in old.depends_on if item not in task.depends_on]
     if dropped:
         out.append(f'no rev given, removed depends_on "{query.clip(", ".join(dropped), REPLACED_CHARS)}"')
@@ -209,7 +235,7 @@ def add_task(project: store.Project, title: str, *, task_id: str | None = None, 
         snapshot.tasks[task.id.casefold()] = task
         _reject_cycle(snapshot, task)
         claim = None
-        if status == "in_progress" and actor:
+        if status == "in_progress" and actor and not model.is_review(task.waits):
             # A claim can outlive its file, for instance after a switch of branches.
             other = Graph(snapshot, actor).foreign_claim(task)
             if other:
@@ -255,6 +281,8 @@ def update_task(project: store.Project, task_id: str, *, rev: str | None = None,
     another working copy of the clone left: its claim in force, or a task it has closed or put off.
     Closing (`done` or `rejected`) passes over a claim in force, here or in another copy, and
     releases it: a task is usually closed by whoever reviews it, not by the chat that took it.
+    `waits="review"` hands the task over: it releases the caller's own claim, and closing the task
+    clears it.
     """
     if not fields and claim is None and not confirm:
         raise PlanmapError("nothing to change")
@@ -265,7 +293,8 @@ def update_task(project: store.Project, task_id: str, *, rev: str | None = None,
     told = remarks if remarks is not None else []
     # The shared lock is taken inside the project lock, always in this order.
     writing = claim is not None or "status" in fields
-    with project.lock(), shared.peers(project, writing) as peers:
+    hands_over = claim is None and model.is_review(fields.get("waits"))
+    with project.lock(), shared.peers(project, writing or hands_over) as peers:
         snapshot = project.load()
         task = snapshot.task(task_id)
         if task is None:
@@ -320,6 +349,8 @@ def update_task(project: store.Project, task_id: str, *, rev: str | None = None,
         if fields.get("value") == 0:
             fields["value"] = None  # only an update can clear; add_task rejects 0
         _apply_simple_fields(task, fields)
+        if closes and "waits" not in fields and model.is_review(task.waits):
+            task.waits = None
 
         structure_changed = False
         if "parent" in fields:
@@ -338,15 +369,12 @@ def update_task(project: store.Project, task_id: str, *, rev: str | None = None,
         if structure_changed:
             _reject_cycle(snapshot, task)
         if rev is None:
-            warnings.extend(_replaced(old, task, fields))
+            warnings.extend(_replaced(project, old, task, fields, actor))
 
         if fields.get("add_checks"):
             task.checks.extend(build_check(item) for item in fields["add_checks"])
         if fields.get("check"):
-            number, check_status = fields["check"].get("n"), fields["check"].get("status")
-            if not isinstance(number, int) or not 1 <= number <= len(task.checks):
-                raise PlanmapError(f"{task.id} has {len(task.checks)} checks, there is no #{number}")
-            task.checks[number - 1].status = model.check_choice(check_status, model.CHECK_STATUSES, "check status")
+            _change_check(task, fields["check"])
 
         if takes and not moves and held is None:
             warnings.append("was already in_progress: another chat may be working on it")
@@ -369,12 +397,13 @@ def update_task(project: store.Project, task_id: str, *, rev: str | None = None,
             if not actor:
                 raise PlanmapError(f"a claim needs a holder: set {ACTOR_VARIABLE}")
         new_claim = None
-        if actor and (claim or (claim is None and takes)):
+        if actor and (claim or (claim is None and takes and not hands_over)):
             new_claim = _claim_for(actor, claim or CLAIM_MINUTES)
             if claim is None and held and not foreign:  # a repeated status never shortens
                 new_claim.expires = max(new_claim.expires, held.expires)
+        gives_up = hands_over and held is not None and foreign is None
         release = new_claim is None and (
-            claim == 0 or (moves and task.status != "in_progress") or (takes and foreign is not None)
+            claim == 0 or gives_up or (moves and task.status != "in_progress") or (takes and foreign is not None)
         )
 
         with project.claiming(task.id, new_claim):
@@ -393,14 +422,19 @@ def update_task(project: store.Project, task_id: str, *, rev: str | None = None,
                 warnings.append(f"claim taken from {foreign.holder} ({activity})")
             else:
                 warnings.append(f"{_claimed(task.id, foreign)} ({activity})")
+        if gives_up and not moves:
+            told.append(query.HANDED_OVER)
         # force replaces the other copy's record even when the status stays as it was; so does closing.
         replaces = bool((force or closes_over) and writing and away)
-        if away:
+        # Handed over for review there, and that is merged here: closing it is what was asked for.
+        reviewed = (closes and model.is_review(old.waits) and away is not None
+                    and away.state == "in_progress" and not away_live)
+        if away and not reviewed:
             text = query.elsewhere_text(task.id, away)
             warnings.append(f"overridden: {text}" if guarded and replaces else text)
         if takes or moves or claim or replaces:
             peers.publish(task, new_claim, actor)
-        elif claim == 0:  # a release only changes this copy's own record
+        elif claim == 0 or gives_up:  # a release only changes this copy's own record
             record = peers.read(task.id)
             if record and peers.own(record):
                 peers.publish(task, None, actor)
