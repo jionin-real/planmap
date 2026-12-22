@@ -312,7 +312,9 @@ class Graph:
                       key=lambda t: (t.origin != "user", self.priority(t)))
 
     def in_progress(self) -> list[Task]:
-        return sorted((t for t in self.tasks.values() if t.status == "in_progress"), key=self.priority)
+        """Tasks under way. One with `waits` stands in `waiting` instead, never in both."""
+        return sorted((t for t in self.tasks.values() if t.status == "in_progress" and not t.waits),
+                      key=self.priority)
 
     def waiting(self) -> list[Task]:
         """Tasks with `waits`, done ones too, so that nothing awaited is forgotten."""

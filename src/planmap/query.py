@@ -542,7 +542,8 @@ def render_overview(snapshot: Snapshot, today: dt.date, section: str | None = No
     Without a section: the counts, work in progress, the nearest checks and the
     biggest blockers, then each list (waiting, open, done, deferred, rejected, decisions,
     failed checks) cut at `limit`, with the call that shows its rest. The list of
-    open tasks leaves out the tasks in progress, which are shown above it.
+    open tasks leaves out the tasks in progress, which are shown above it: those with
+    `waits` under waiting only, the others under in progress.
     """
     limit = clamp_limit(limit, offset)
     graph = Graph(snapshot, me)
@@ -609,8 +610,9 @@ def render_overview(snapshot: Snapshot, today: dt.date, section: str | None = No
             out.append(f"## {title} ({total})")
             out.extend(lines[:limit])
     if len(working) > limit:
+        # From the start: the search has another order, and the tasks with `waits` too.
         out.append(f"(+{len(working) - limit} in progress: "
-                   f"{hint(cli, f'search status=in_progress offset={limit}', 'search', status='in_progress', offset=limit)})")
+                   f"{hint(cli, 'search status=in_progress', 'search', status='in_progress')})")
     for name in OVERVIEW_SECTIONS:
         lines = sections[name]
         if lines:
@@ -770,7 +772,8 @@ def links_error(cli: bool) -> str:
 
 
 def children_closed_text(parent: Task, count: int) -> str:
-    return f"all {count} children of {parent.id} are closed, it is still {parent.status}"
+    closed = f"the only child of {parent.id} is" if count == 1 else f"all {count} children of {parent.id} are"
+    return f"{closed} closed, it is still {parent.status}"
 
 
 def still_idea_text(task_id: str, cli: bool) -> str:

@@ -324,7 +324,7 @@ class ToolFlowTest(ServerCase):
         self.assertEqual(answer.count("W00 "), 1)
         self.assertIn("## in progress (12)", answer)
         self.assertIn("## open (1)\nWAIT approved", answer)
-        self.assertIn("(+2 in progress: search status=in_progress offset=10)", answer)
+        self.assertIn("(+2 in progress: search status=in_progress)", answer)
         self.assertNotIn("W10 ", answer)
         self.assertEqual(self.call("overview", section="open").count("W00 "), 0)
 
