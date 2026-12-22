@@ -108,7 +108,8 @@ project root. If that top level is the home directory or a folder above it, the
 commit is "not checked"; a missing commit is reported with the repository's path.
 
 A task with `waits` is never ready. It is listed apart, under `waiting`, in `next` and
-`overview`, `done` tasks included, `deferred` and `rejected` ones not. Only `waits=""`
+`overview`, `done` tasks included, `deferred` and `rejected` ones not; one that is `in_progress` is
+not repeated under `in progress`. Only `waits=""`
 clears it; no date and no change of status does, with one exception: `review`, in any case of
 letters, is a reserved word for "handed over for review". Setting it releases the caller's own
 claim (an explicit `claim` goes first), and a change to `done` or `rejected` clears it. Its children and the tasks that
@@ -296,6 +297,9 @@ may be empty; `expires` is set only for a claim of a task in progress.
 `rev` (shown by `get`) is derived from the file's content. `update` accepts it with
 any change and refuses a stale one without changing anything. Replacing the
 description requires it. An `update` without `rev` still passes, but when it
-replaces a non-empty `title`, `parent`, `value`, `effort`, `roi_reason`, `waits` or `commit`,
+replaces a non-empty `title`, `parent`, `value`, `effort`, `roi_reason`, `waits`, `commit`,
+`origin` or `place`,
 or removes dependencies, the answer carries one warning per field with the old
 value (60 characters at most), for example `no rev given, replaced title "Old"`.
+There is none for a cleared `waits`, nor for a value that the same actor left there, by the journal;
+if the journal does not show it (no actor, no event, a value changed by hand), the warning stays.

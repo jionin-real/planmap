@@ -71,7 +71,7 @@ Commit hashes in this file are after the authorship rewrite.
 | P-34 | for outside readers: no task, review or decision numbers in code and tests, test files named by what they check, the language check covers `docs/internal/` | 2/S = 2 | P-33 | accepted | `05c952d`, merge `64f31c3` |
 | P-35 | v0.4.2: a reviewer closes a task without `force` (decision 51), when a claim's holder last wrote, a hint to release, a rule for handing over to review, `--root` before the command | 5/S = 5 | P-34 | accepted | `d61135d`, `9941656`, `f84d65d`, `ae1d607`, merge `edd6106` |
 | P-36 | v0.5.0: ideas awaiting a decision, what a closing unblocks, origin, place, replaced and amended decisions, a work log, handing over by `waits="review"`, quieter warnings, progress of parents (decision 52) | 5/L = 1.7 | P-35 | accepted | `2d76550`, `12f2fd8`, `7eedeee`, `7c8692b`, merge `305796d` |
-| P-37 | v0.5.1: a waiting task in progress stands in `next` once, the text for an only child | 3/S = 3 | P-36 | waiting | |
+| P-37 | v0.5.1: a waiting task in progress stands in `next` once, the text for an only child | 3/S = 3 | P-36 | accepted | `15ea51c`, merge `94568c5` |
 | U-01 | a mock-up of the local UI for approval | 3/S = 3 | P-23 | waiting | |
 | U-02 | a local server and viewing | 3/M = 1.5 | U-01 | waiting | |
 | U-03 | adding and editing | 4/M = 2 | U-02 | waiting | |
@@ -87,7 +87,7 @@ Commit hashes in this file are after the authorship rewrite.
 | the TOML reader checks only the shape of numbers and dates and not the control characters in strings and comments: it accepts some files that Codex refuses | P-31, P-33 reports, P-33 acceptance | as is |
 | a control character on the closing `---` line of a record is dropped without a warning; it belongs to no field (by the code, not reproduced) | P-33 report | as is |
 | pip 26.3 and newer cannot install planmap on Windows (the `cp437` codec is blocked while the launcher is written, since every name in the wheel built by `uv_build` is flagged UTF-8); CI pins pip 26.2.2, the README names the way round; not reported to pip | P-35 report | as is |
-| a task handed over for review stands in `next` twice, under `in progress` and under `waiting`, so it still looks like work under way; and "all 1 children" | P-36 review | open |
+| a line under `waiting` has no rating, parent or `blocked(...)`, so for a waiting task in progress they are seen only in `get` and `search` | P-37 report | as is |
 | still quadratic outside the measured shapes: `validate` when every level of a deep nesting is `done` and repeats one unfinished dependency (4000 levels: 2.5 s), `import` of a chain of records that ends in a missing one (4000: 2 s), and by the code `cycles()` inside one large tangle | P-30 report | as is |
 | the shared record is written after the local change: a process killed between the two leaves the other copies unaware | P-28 report | as is |
 | on Windows, reparse points inside `.planmap/` are rejected: a plan in a cloud-synced folder may not be readable | P-05 report | P-08 |
@@ -159,6 +159,7 @@ Commit hashes in this file are after the authorship rewrite.
 - Release v0.4.2, 2026-12-19 (the user's yes): tag on `6370d9d`, GitHub release published; CI run 50516995194 green in 8 jobs at the first attempt. By the public address in temporary directories: updated from v0.4.1, a task claimed by another actor closes without `force`, `setup --write` updates the marked rules block, 9 ok.
 - P-36, 2026-12-22: CI run 51010230571 on `7c8692b` green in 8 jobs; 655 tests before and after the merge; budget exit 0, tool list 4749 to 5608 characters (+18%), `next` +5%, ratio 3.6% typical, 3.3% pessimistic. Independently on invented data, by the command line and MCP: an idea of the user is named when its blocker closes and listed in `next`; work log, hand-over by `waits="review"` and acceptance without `force` or a warning; places, linked decisions, a replaced value named only for another actor; the code of v0.4.2 validates such a plan and its updates lose nothing; 198,480 random work logs read back the same. Not checked: live clients.
 - Release v0.5.0, 2026-12-22 (the user's yes): tag on `cbf6b48`, GitHub release published. CI run 51013084971: 7 jobs green, macOS 3.14 never started (GitHub had no free runner, twice); the commit differs from `7c8692b`, green in all 8 jobs, only in `docs/`. By the public address in temporary directories: updated from v0.4.2, files unchanged by reading, `setup --write` updates the rules, 9 ok, hand-over, acceptance and unblocking work.
+- P-37, 2026-12-22: CI run 51019863688 on `15ea51c` green in 8 jobs (macOS at the third attempt, no free runners before); 664 tests, the merged tree is the tested one; budget exit 0. Independently on invented data: a task in review stands only under `waiting` in `next` and `overview`, the status counts are unchanged, texts for one child and for two. The hint for the rest of the tasks in progress in `overview` no longer skips any.
 
 ## v1.0.0
 
