@@ -205,6 +205,14 @@ class ParentTest(BothWays):
         self.ok("update", "K-3", "--status", "approved")
         self.assertIn("all 3 children of P-1 are closed", self.ok("update", "K-3", "--status", "rejected"))
 
+    def test_an_only_child(self):
+        self.put("P-1", title="Almanac")
+        self.put("K-1", status="approved", parent="P-1")
+        text = "the only child of P-1 is closed, it is still idea"
+        self.assertIn(text, self.mcp("update", id="K-1", status="done").splitlines())
+        self.mcp("update", id="K-1", status="approved")
+        self.assertIn(text, self.ok("update", "K-1", "--status", "rejected").splitlines())
+
     def test_a_closed_parent_or_another_open_child(self):
         self.family("done")
         self.assertNotIn("children of P-1", self.mcp("update", id="K-3", status="done"))

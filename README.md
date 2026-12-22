@@ -47,7 +47,7 @@ You need Python 3.10+, [uv](https://docs.astral.sh/uv/) and git. Linux, Windows 
 ### 1. Install the program, once
 
 ```bash
-uv tool install git+https://github.com/jionin-real/planmap@v0.5.0
+uv tool install git+https://github.com/jionin-real/planmap@v0.5.1
 ```
 
 planmap is not on PyPI: do not install a package of that name from there.
@@ -59,7 +59,7 @@ If `uv` cannot fetch from the repository, install from a clone instead:
 
 ```bash
 git clone https://github.com/jionin-real/planmap planmap
-git -C planmap checkout v0.5.0
+git -C planmap checkout v0.5.1
 uv tool install ./planmap
 ```
 
@@ -193,11 +193,11 @@ Who acts is set by the environment variable `PLANMAP_ACTOR`. Without it the comm
 - A parent's dependencies apply to its children too.
 - Dependencies that would make tasks wait for each other in a circle (including through a parent) are rejected.
 - Order: ROI = `value` / weight of `effort` (S=1, M=2, L=4), then the number of tasks it unblocks. Tasks without an estimate go last.
-- `next` also shows `pending` checks whose date has come, tasks in progress, tasks of other working copies (`elsewhere`), and waiting tasks.
+- `next` also shows `pending` checks whose date has come, tasks in progress, tasks of other working copies (`elsewhere`), and waiting tasks. A task in progress with `waits` stands under `waiting` only.
 - **Ideas to decide** (`section=ideas`): ideas that nothing holds (no unfinished dependency, no `waits`, no deferred parent, not `assumed`) and that the user asked for (`origin: user`), or that have a value of 4 or 5, or whose child tasks are all closed. The user's come first, then by ROI. In the default answer they never take more than one line from the ready tasks.
 - `next place=windows` shows only what belongs to that place, in every section. A check has its own place or else that of its task; all its pending checks are listed, the future ones marked `later`.
 - A parent is shown with its progress: `children 2/3` means that two of three child tasks are `done` or `rejected`.
-- An `update` says what it led to: `unblocked: T-1, T-2 (idea)` when closing a task removed the last blocker of others, and `all 3 children of P-1 are closed, it is still idea` when a parent is left with nothing open.
+- An `update` says what it led to: `unblocked: T-1, T-2 (idea)` when closing a task removed the last blocker of others, and `all 3 children of P-1 are closed, it is still idea` when a parent is left with nothing open (`the only child of P-1 is closed, …` when it has just one).
 
 ## Task file
 
@@ -274,7 +274,7 @@ Every change made through planmap (`add`, `update`, `import`) is also recorded a
 A check needs a date. What has none, such as "check after the deploy" or "waiting for a decision", goes into `waits`, one optional line of a task (not of a decision). planmap 0.1.0 reads such a plan but ignores `waits`.
 
 - While `waits` is set the task is not ready. Its children and the tasks that depend on it are not affected by the field.
-- `next` and `overview` list such tasks apart, under `waiting`, `done` ones included; `deferred` and `rejected` ones are left out.
+- `next` and `overview` list such tasks apart, under `waiting` with their status, `done` ones included; one that is `in_progress` is not repeated under `in progress`; `deferred` and `rejected` ones are left out.
 - `search` looks into the text of `waits` too.
 - Only you clear it, with `waits=""`. No date, no reminder and no change of status does it (except for [`review`](#handing-over-for-review)): planmap never decides that the event has happened. Setting `done` on a task that still waits passes with a warning.
 
@@ -673,7 +673,7 @@ Projects do not need to be connected again. Chats that are already open pick up 
 
 To bring the rules block of a project up to date, run `planmap setup` in it again, with the same `--client` values, and then with `--write`. It replaces only what stands between the marker lines (a name you put in place of `<name>` is kept). A block pasted without the marker lines is left as it is: `setup` prints the current one for you to put in its place.
 
-After updating to 0.5.0, run `planmap setup --write` in each project (with your `--client` values) to get the new rules block. Update every machine and every installation that works with the plan: 0.4.2 reads such a plan and keeps the new fields, but it takes the [work log](#work-log) for a part of the description, so its `description` erases the log and its `append` adds to the end of it.
+After updating to 0.5.0 or later from an older version, run `planmap setup --write` in each project (with your `--client` values) to get the new rules block. Update every machine and every installation that works with the plan: 0.4.2 reads such a plan and keeps the new fields, but it takes the [work log](#work-log) for a part of the description, so its `description` erases the log and its `append` adds to the end of it.
 
 After updating from 0.2.0, replace the [rules block for agents](#rules-block-for-agents) in the project with the current one: it has two new lines. Version 0.2.0 does not see the records that [working copies of one clone](#working-copies-of-one-clone) share, so update every installation that works with the same clone.
 
