@@ -235,12 +235,18 @@ class RootBeforeTheCommandTest(Cli):
 
 
 class RulesLineTest(ProjectCase):
-    def test_the_new_line_in_both_variants_and_the_copies(self):
-        self.assertIn("release it: `update claim=0`; for review also set `waits=\"review\"`; "
-                      "whoever closes it clears it: `update status=done waits=\"\"`.", connect.MCP_RULES)
-        self.assertIn("release it: `planmap update ID --claim 0`; for review also set `--waits \"review\"`; "
-                      "whoever closes it clears it: `planmap update ID --status done --waits \"\"`.",
-                      connect.CLI_RULES)
+    def test_the_lines_in_both_variants_and_the_copies(self):
+        for rules, lines in (
+                (connect.MCP_RULES, ("release the task: `update claim=0`", 'for review: `update waits="review"`',
+                                     "accepts with `update status=done commit=...`", "with `origin=user`",
+                                     "ask at once whether to do it", '`update log="..."`', "(`append`)",
+                                     "its `place`", "`replaces` or `amends`")),
+                (connect.CLI_RULES, ("release the task: `planmap update ID --claim 0`", 'for review: `--waits "review"`',
+                                     "accepts with `--status done --commit HASH`", "with `--origin user`",
+                                     "ask at once whether to do it", '`planmap update ID --log "..."`', "(`--append`)",
+                                     "`--add-checks-at PLACE DUE DO EXPECT`", "`--replaces ID` or `--amends ID`"))):
+            for line in lines:
+                self.assertEqual(rules.count(line), 1, line)
         here = Path(__file__).resolve().parent.parent
         for name in ("README.md", "INSTALL.md"):
             text = (here / name).read_text(encoding="utf-8")

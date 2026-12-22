@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import shlex
 import sys
 from pathlib import Path
 
@@ -235,6 +236,8 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--root", default=None, help="where to look for the project (default: current directory); "
                        "served only if the current directory is inside that project")
     serve.set_defaults(run=cmd_mcp)
+    for each in commands.choices.values():
+        each.set_defaults(command_parser=each)
     return parser
 
 
@@ -246,6 +249,44 @@ def _one_root(parser: argparse.ArgumentParser, args):
         parser.error(f"--root is given twice with different folders: {top!r} before the command, {own!r} after it")
     args.root = own if own is not None else top if top is not None else "."
     return args
+
+
+def _as_option(parser: argparse.ArgumentParser, word: str) -> str | None:
+    """`status=done`, the form of a tool call, as this command takes it. None for other words."""
+    name, equals, value = word.partition("=")
+    name = name.lstrip("-").replace("-", "_")
+    for action in parser._actions:
+        flag = "--" + name.replace("_", "-")
+        if not equals or name in ("", "help") or name not in (action.dest, *(
+                option[2:].replace("-", "_") for option in action.option_strings)):
+            continue
+        if not action.option_strings:
+            return f"{shlex.quote(value)} without '{name}='" if value else f"the {name} without '{name}='"
+        if action.nargs == 0:
+            return flag
+        if isinstance(action.metavar, tuple):
+            return " ".join([flag, *action.metavar])
+        return f"{flag} {shlex.quote(value)}"
+    return None
+
+
+def _refuse_tool_words(args, unknown: list[str]) -> None:
+    """Say how `name=value` is written here, also where it was taken for the id, the title or the query."""
+    own = args.command_parser
+    del args.command_parser
+    taken = []
+    for action in own._actions:
+        word = getattr(args, action.dest, None)
+        if action.dest not in ("id", "title", "query") or not isinstance(word, str) or not _as_option(own, word):
+            continue
+        # A title and a query are free text: refused only as one word, or if they name themselves.
+        if action.dest == "id" or word.startswith(f"{action.dest}=") or len(word.split()) == 1:
+            taken.append(word)
+    said = [*taken, *unknown]
+    if said:
+        hints = [hint for hint in (_as_option(own, word) for word in said) if hint]
+        meant = f"; did you mean {', '.join(hints)}?" if hints else ""
+        own.error(f"unrecognized arguments: {' '.join(said)}{meant}")
 
 
 def _utf8_output() -> None:
@@ -267,7 +308,9 @@ def main(argv: list[str] | None = None) -> int:
     sys.stdout, sys.stderr = display.Stream(real[0]), display.Stream(real[1])  # every line passes display.safe
     try:
         parser = build_parser()
-        args = _one_root(parser, parser.parse_args(argv))
+        args, unknown = parser.parse_known_args(argv)
+        _refuse_tool_words(args, unknown)
+        args = _one_root(parser, args)
         try:
             return args.run(args)
         except PlanmapError as error:
