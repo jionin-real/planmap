@@ -14,7 +14,7 @@ from pathlib import Path
 
 from . import __version__, journal, model, ops, query, shared
 from .errors import PlanmapError
-from .model import CHECK_STATUSES, EFFORTS, STATUSES
+from .model import CHECK_STATUSES, EFFORTS, ORIGINS, STATUSES
 from .store import Binding, Project
 
 PROTOCOL_VERSIONS = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")  # with initialize
@@ -24,8 +24,8 @@ META_VERSION, META_CAPABILITIES = f"{META}protocolVersion", f"{META}clientCapabi
 UNSUPPORTED_VERSION = -32022
 MAX_LINE = 16 * 1024 * 1024  # bytes in one message; a longer line is read and thrown away in pieces
 DRAIN_CHUNK = 64 * 1024
-ONE_LINE_ARGUMENTS = ("title", "roi_reason", "waits", "commit", "do", "expect")
-BODY_ARGUMENTS = ("description", "append")
+ONE_LINE_ARGUMENTS = ("title", "roi_reason", "waits", "commit", "do", "expect", "place")
+BODY_ARGUMENTS = ("description", "append", "log")
 # The tool list and the instructions follow the files on disk, and no change is announced.
 CACHE = {"ttlMs": 0, "cacheScope": "private"}
 SERVER_INFO = {"name": "planmap", "version": __version__}
@@ -62,20 +62,23 @@ def _object(properties: dict, required: tuple = ()) -> dict:
 
 PAGING = {"limit": _int(f"default {query.DEFAULT_LIMIT}, max {query.MAX_LIMIT}"), "offset": _int()}
 STATUS = _str(enum=list(STATUSES))
-CHECK = _object({"due": _str("YYYY-MM-DD"), "do": _str(), "expect": _str()}, ("due", "do"))
+CHECK = _object({"due": _str("YYYY-MM-DD"), "do": _str(), "expect": _str(), "place": _str()}, ("due", "do"))
 TASK_FIELDS = {
     "parent": _str("id of the containing task"),
     "value": _int("user or app benefit, 1-5"),
     "effort": _str(enum=list(EFFORTS)),
     "roi_reason": _str("one line"),
-    "waits": _str("awaited event or decision; not ready"),
+    "waits": _str("awaited event or decision; not ready; \"review\": hand over, frees your claim"),
+    "place": _str("where: windows, phone, user"),
+    "origin": _str("who proposed it", enum=list(ORIGINS)),
 }
 
 TOOLS = [
     {
         "name": "next",
-        "description": "What to do now: due post-deploy checks, tasks in progress, ready tasks by ROI.",
-        "inputSchema": _object({"section": _str(enum=["checks", "in_progress", "elsewhere", "waiting", "ready"]), **PAGING}),
+        "description": "What to do now: due post-deploy checks, tasks in progress, ready tasks by ROI, ideas to decide.",
+        "inputSchema": _object({"section": _str(enum=["checks", "in_progress", "elsewhere", "waiting", "ready", "ideas"]),
+                                "place": _str("only this place, future checks too"), **PAGING}),
     },
     {
         "name": "search",
@@ -90,7 +93,8 @@ TOOLS = [
     {
         "name": "get",
         "description": "One task or decision in full, with blockers, children and rev; history adds its latest changes.",
-        "inputSchema": _object({"id": _str(), "body_offset": _int(), "history": {"type": "boolean", "description": "last 3 changes"}},
+        "inputSchema": _object({"id": _str(), "body_offset": _int(), "log_offset": _int("older entries"),
+                                "history": {"type": "boolean", "description": "last 3 changes"}},
                                ("id",)),
     },
     {
@@ -105,26 +109,31 @@ TOOLS = [
             **TASK_FIELDS,
             "depends_on": _list(_str(), "ids needed first"),
             "checks": _list(CHECK, "to verify after deploy"),
+            "replaces": _list(_str(), "decisions it replaces"),
+            "amends": _list(_str(), "changes in part"),
             "force": {"type": "boolean"},
         }, ("title",)),
     },
     {
         "name": "update",
-        "description": "Change a task; only passed fields change. Clear: \"\" for parent, effort, roi_reason, waits, commit; 0 for value.",
+        "description": "Change a task; only passed fields change. Clear: \"\" for parent, effort, roi_reason, waits, place, origin, commit; 0 for value.",
         "inputSchema": _object({
             "id": _str(),
             "status": STATUS,
             "title": _str(),
             "append": _str("add to description"),
+            "log": _str("add a work report, up to 4000 chars"),
             "description": _str("replace description; needs rev"),
             "rev": _str("from get; refused if stale"),
             **TASK_FIELDS,
             "effort": _str(enum=[*EFFORTS, ""]),
+            "origin": _str(enum=[*ORIGINS, ""]),
             "depends_add": _list(_str()),
             "depends_remove": _list(_str()),
             "commit": _str("hash that finished it"),
             "add_checks": _list(CHECK),
-            "check": _object({"n": _int("check number"), "status": _str(enum=list(CHECK_STATUSES))}, ("n", "status")),
+            "check": _object({"n": _int("check number"), "status": _str(enum=list(CHECK_STATUSES)),
+                              "place": _str()}, ("n",)),
             "claim": _int("minutes to hold; 0 frees"),
             "force": {"type": "boolean", "description": "override others' claim"},
             "confirm": {"type": "boolean", "description": "clear 'assumed'"},

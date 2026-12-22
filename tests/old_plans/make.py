@@ -1,6 +1,6 @@
 """Makes the plans of the released versions that tests/test_compat.py reads.
 
-    python3 tests/old_plans/make.py v0.1.0 v0.2.0 v0.3.0
+    python3 tests/old_plans/make.py v0.1.0 v0.2.0 v0.3.0 v0.4.2
 
 Every file is written by the code of that git tag, run in a temporary directory with a
 temporary home; all data is invented. The one thing no command can do, a key planmap does

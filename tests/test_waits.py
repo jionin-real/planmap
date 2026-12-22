@@ -170,7 +170,7 @@ class WarningTest(WaitsCase):
         self.assertNotIn("warning", self.call("update", id="A-1", waits="first"))
         self.assertNotIn("warning", self.call("update", id="A-1", waits="first"))
         self.assertIn('warning: no rev given, replaced waits "first"', self.call("update", id="A-1", waits="second"))
-        self.assertIn('warning: no rev given, replaced waits "second"', self.call("update", id="A-1", waits=""))
+        self.assertNotIn("warning", self.call("update", id="A-1", waits=""))  # it has happened: nothing is lost
         self.call("update", id="A-1", waits="third")
         rev = self.project.load().task("A-1").rev
         self.assertNotIn("warning", self.call("update", id="A-1", waits="", rev=rev))

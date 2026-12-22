@@ -36,12 +36,26 @@ def validate(project: Project) -> tuple[Snapshot, list[str], list[str]]:
             if graph.has_open_children(task):
                 warnings.append(f"{task.id}: done, but has unfinished child tasks")
 
+    for key, decision in sorted(snapshot.decisions.items()):
+        for role, item in [("replaces", item) for item in decision.replaces] + [
+                ("amends", item) for item in decision.amends]:
+            name = item.casefold()
+            what = ("the decision itself" if name == key else None if name in snapshot.decisions
+                    else "a task, not a decision" if name in snapshot.tasks
+                    else "unreadable file" if name in snapshot.names else "no such decision")
+            if what:
+                warnings.append(f"{decision.id}: {role} {item}: {what}")
+
     errors.extend(f"cycle: {' -> '.join(cycle)}" for cycle in graph.cycles())
     for record in (*(snapshot.tasks[k] for k in sorted(snapshot.tasks)),
                    *(snapshot.decisions[k] for k in sorted(snapshot.decisions))):
         warnings.extend(
             f"{record.id}: {name} has the forbidden character U+{ord(char):04X} at an edge, it is read "
             "without it; remove it from the file" for name, char in record.trimmed)
+        warnings.extend(f"{record.id}: '{item.key}' cannot be used and is kept as written: {item.reason}"
+                        for item in record.misread)
+        warnings.extend(f"{record.id}: 'place' of check #{number} cannot be used and is kept as written: {check.misread}"
+                        for number, check in enumerate(getattr(record, "checks", ()), 1) if check.misread)
         if record.dropped_end:
             warnings.append(
                 f"{record.id}: description ends with the forbidden character U+{ord(record.dropped_end):04X}, "

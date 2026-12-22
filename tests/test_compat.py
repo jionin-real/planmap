@@ -16,7 +16,7 @@ from tests.test_isolation import Isolated, tree
 from planmap import model
 
 OLD = Path(__file__).resolve().parent / "old_plans"
-VERSIONS = ("v0.1.0", "v0.2.0", "v0.3.0")
+VERSIONS = ("v0.1.0", "v0.2.0", "v0.3.0", "v0.4.2")
 IDS = ("A-DONE", "B-READY", "C-TAKEN", "D-IDEA", "E-LATER", "F-NO", "G-WORK", "GRP", "IMP-1",
        "DEC-IMP", "DEC-ZONE")
 UNKNOWN = "# kept by hand\nowner-note: ask the lighthouse\ntags:\n  - sea\n"

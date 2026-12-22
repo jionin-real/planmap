@@ -27,7 +27,8 @@ TIME_FORMAT = "%Y-%m-%dT%H:%M:%S.%fZ"
 _TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{6}Z")
 _STAMP = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.([0-9]{1,6}))?Z")
 _FILE = re.compile(r"(?:19|20|21)[0-9]{2}-(?:0[1-9]|1[0-2])\.log")
-TASK_FIELDS = ("title", "status", "parent", "value", "effort", "roi_reason", "waits", "commit", "basis", "closed")
+TASK_FIELDS = ("title", "status", "parent", "value", "effort", "roi_reason", "waits", "commit", "basis", "closed",
+               "origin", "place")
 
 
 def now() -> dt.datetime:
@@ -52,8 +53,14 @@ def _list_summary(old: list[str], new: list[str]) -> str:
 
 
 def _checks_summary(old, new) -> str:
-    parts = [f"#{n} {a.status}→{b.status}" for n, (a, b) in enumerate(zip(old, new), 1) if a.status != b.status]
-    parts += [f"+#{n} {new[n - 1].due} {new[n - 1].do}" for n in range(len(old) + 1, len(new) + 1)]
+    parts = []
+    for n, (a, b) in enumerate(zip(old, new), 1):
+        if a.status != b.status:
+            parts.append(f"#{n} {a.status}→{b.status}")
+        if a.place != b.place:
+            parts.append(f"#{n} place {a.place or '-'}→{b.place or '-'}")
+    for n, check in enumerate(new[len(old):], len(old) + 1):
+        parts.append(f"+#{n} {check.due} " + (f"place={check.place} " if check.place else "") + check.do)
     return ", ".join(parts)
 
 
@@ -72,10 +79,11 @@ def changes(old, new) -> dict[str, list]:
         after = _scalar(getattr(new, name))
         if before != after:
             result[name] = [before, after]
-    if isinstance(new, model.Task):
-        summary = _list_summary(old.depends_on if old else [], new.depends_on)
+    for name in ("depends_on",) if isinstance(new, model.Task) else ("replaces", "amends"):
+        summary = _list_summary(getattr(old, name) if old else [], getattr(new, name))
         if summary:
-            result["depends_on"] = [None, summary]
+            result[name] = [None, summary]
+    if isinstance(new, model.Task):
         summary = _checks_summary(old.checks if old else [], new.checks)
         if summary:
             result["checks"] = [None, summary]
@@ -88,10 +96,11 @@ def event(op: str, record, old, actor: str | None) -> dict | None:
         raise ValueError(op)
     shown = changes(old, record)
     body = (old.body if old else "") != record.body
-    if not shown and not body:
+    log = isinstance(record, model.Task) and (old.log if old else "") != record.log
+    if not shown and not body and not log:
         return None
     return {"kind": "task" if isinstance(record, model.Task) else "decision", "id": record.id,
-            "op": op, "by": actor, "changes": shown, "body": body}
+            "op": op, "by": actor, "changes": shown, "body": body, "log": log}
 
 
 def _line(item: dict, when: dt.datetime, size: int) -> bytes:
@@ -103,6 +112,8 @@ def _line(item: dict, when: dt.datetime, size: int) -> bytes:
             "kind": item["kind"], "id": item["id"], "op": item["op"], "changes": shown}
     if item["body"]:
         data["body"] = True
+    if item.get("log"):
+        data["log"] = True
     model.check_line(data["by"], "by")
     model.check_id(item["id"])
     return json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -178,6 +189,7 @@ class Event:
     op: str
     changes: dict
     body: bool
+    log: bool = False
 
 
 @dataclass
@@ -270,11 +282,45 @@ def last_change(project, record_id: str, actor: str) -> Event | None:
     return events[0] if events else None
 
 
+def last_changes(project, record_id: str, names: list[str]) -> dict[str, Event]:
+    """For each field of one record, the newest event that changed it.
+
+    Only lines that hold the id are parsed. A field is left out if no event is found, or if the
+    search met something it could not read, where a newer one may be.
+    """
+    found: dict[str, Event] = {}
+    try:
+        folder = project.subdir(FOLDER)
+        months = sorted((p.name for p in folder.iterdir() if _FILE.fullmatch(p.name)), reverse=True)
+        for month in months:
+            reading = Reading()
+            events = _read_file(folder / month, month, reading, record_id)
+            newest: dict[str, Event] = {}
+            for item in sorted(events, key=lambda e: e.t):  # equal times: the later line wins
+                if item.id.casefold() == record_id.casefold():
+                    newest.update((name, item) for name in names if name in item.changes)
+            found = {**newest, **found}
+            if reading.problems or all(name in found for name in names):
+                break
+    except (PlanmapError, OSError, ValueError):
+        pass
+    return found
+
+
+def left_by(event: Event | None, name: str, value: str, actor: str | None) -> bool:
+    """Whether this actor's change left the field with this value, by the journal."""
+    if event is None or actor is None or event.by != actor:
+        return False
+    after = event.changes[name][1] or ""
+    return after == value or (after.endswith("…") and value.startswith(after[:-1]))
+
+
 def parse_time(t: str) -> dt.datetime:
     return dt.datetime.strptime(t, TIME_FORMAT).replace(tzinfo=dt.timezone.utc)
 
 
-def _read_file(path, where: str, result: Reading) -> list[Event]:
+def _read_file(path, where: str, result: Reading, only: str | None = None) -> list[Event]:
+    """`only`: the lines without this record id are passed over unread."""
     try:
         handle = osfiles.open_read(path)
     except osfiles.IsLink as error:
@@ -301,6 +347,9 @@ def _read_file(path, where: str, result: Reading) -> list[Event]:
     if partial:
         lines = lines[1:]  # the first line is cut
     found, bad = [], 0
+    if only is not None:
+        wanted = only.lower().encode()
+        lines = [line for line in lines if wanted in line.lower()] if wanted in raw.lower() else []
     for line in lines:
         if not line.strip():
             continue
@@ -335,6 +384,6 @@ def _parse(line: bytes) -> Event | None:
                 if value is not None and not isinstance(value, str):
                     return None
                 model.check_line(value, name)
-        return Event(data["t"], by, kind, record, op, shown, data.get("body") is True)
+        return Event(data["t"], by, kind, record, op, shown, data.get("body") is True, data.get("log") is True)
     except (ValueError, PlanmapError, RecursionError):  # UnicodeDecodeError is a ValueError
         return None

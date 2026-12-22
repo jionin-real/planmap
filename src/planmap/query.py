@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import re
 import shlex
 
 from . import display, journal, model, shared, similar
@@ -19,6 +20,13 @@ HEAD_QUOTA = 3  # due checks, work in progress and waiting tasks on the first pa
 BODY_CHARS = 8000
 HOLDER_HEAD, HOLDER_TAIL = 8, 5  # a long holder keeps its random suffix
 ELSEWHERE = "(elsewhere)"
+ASKED = "asked by user"
+MIN_TITLE = 16  # what notes leave of a title, where the marks have left as much
+_NOTE_LIKE = re.compile(rf"{ASKED}\b|children \d+/\d+|place=")
+UNBLOCKED_SHOWN = 5
+PLACE_CHARS = 20
+LOG_SHOWN = 3  # entries of the work log in one `get`, within BODY_CHARS together
+REPLACED = "(replaced)"
 
 
 def hint(cli: bool, mcp: str, tool: str, **keys) -> str:
@@ -75,38 +83,60 @@ def away_mark(graph: Graph, task: Task) -> list[str]:
     return [ELSEWHERE] if graph.elsewhere(task) else []
 
 
+def children_note(graph: Graph, task: Task) -> list[str]:
+    """'children 2/3': how many of a parent's children are closed."""
+    closed, total = graph.children_closed(task)
+    return [f"children {closed}/{total}"] if total else []
+
+
+def place_word(place: str) -> str:
+    """The parameter as a tool call writes it: place=windows, place="my phone"."""
+    return f'place="{place}"' if " " in place or '"' in place else f"place={place}"
+
+
+def place_note(place: str | None) -> list[str]:
+    return [place_word(clip(place, PLACE_CHARS))] if place else []
+
+
 def _looks_like_mark(title: str) -> bool:
+    if _NOTE_LIKE.match(title):
+        return True
     words = title.split(None, 1)
     return title.startswith(("(mine)", "@", ELSEWHERE)) or bool(words) and words[0].casefold() == "assumed"
 
 
-def marked_title(marks: list[str], title: str, size: int = TITLE_CHARS) -> str:
+def marked_title(marks: list[str], title: str, size: int = TITLE_CHARS, notes: list[str] | None = None) -> str:
     """Marks take their room from the title, so a marked line is no longer than a plain one.
 
-    A title that starts like a mark is shown in double quotes, so it is not taken for one.
+    `notes` stand before the marks and take room too, but leave MIN_TITLE characters.
+    A title that starts like either is shown in double quotes, so it is not taken for one.
     """
     room = size - sum(len(mark) + 1 for mark in marks)
+    if notes:
+        room = max(min(room, MIN_TITLE), room - sum(len(note) + 1 for note in notes))
+        marks = [*notes, *marks]
     if _looks_like_mark(title):
         return " ".join([*marks, f'"{clip(title, room - 2)}"'])
     return " ".join([*marks, clip(title, room)])
 
 
-def task_line(graph: Graph, task: Task) -> str:
+def task_line(graph: Graph, task: Task, notes: list[str] | None = None) -> str:
     parts = [task.id, task.status, *filter(None, [rating(task)])]
     if graph.is_blocked(task):
         count, first = graph.blocker_summary(task)
         more = f",+{count - len(first)}" if count > len(first) else ""
         parts.append(f"blocked({','.join(first)}{more})")
-    parts.append(marked_title(basis_mark(task) + claim_mark(graph, task) + away_mark(graph, task), task.title))
+    parts.append(marked_title(basis_mark(task) + claim_mark(graph, task) + away_mark(graph, task), task.title,
+                              notes=notes))
     if task.parent:
         parts.append(f"[{task.parent}]")
     return " ".join(parts)
 
 
-def waiting_lines(graph: Graph, tasks: list[Task]) -> list[str]:
+def waiting_lines(graph: Graph, tasks: list[Task], notes=lambda task: None) -> list[str]:
     return [
         f"{t.id} {t.status} "
-        f"{marked_title(basis_mark(t) + claim_mark(graph, t) + away_mark(graph, t), t.title, NOTE_CHARS)}"
+        f"{marked_title(basis_mark(t) + claim_mark(graph, t) + away_mark(graph, t), t.title, NOTE_CHARS, notes(t))}"
         f" — {clip(t.waits, NOTE_CHARS)}"
         for t in tasks
     ]
@@ -116,16 +146,19 @@ def _until(record: shared.Record) -> str:
     return record.expires.strftime(model.CLAIM_TIME)
 
 
-def elsewhere_lines(graph: Graph) -> list[str]:
-    """One line per task that another working copy holds or has closed."""
+def elsewhere_lines(graph: Graph, wanted, notes) -> list[str]:
+    """One line per `wanted` task that another working copy holds or has closed."""
     now = model.utc_now()
     lines = []
     for key in sorted(graph.away):
         task, record = graph.tasks[key], graph.away[key]
+        if not wanted(task):
+            continue
         who = f", @{short_holder(record.holder)}" if record.holder else ""
         if record.expires:
             who += f" {'until' if record.live(now) else 'expired'} {_until(record)}"
-        lines.append(f"{task.id} {record.state} {marked_title(basis_mark(task), task.title, NOTE_CHARS)}"
+        title = marked_title(basis_mark(task), task.title, NOTE_CHARS, notes(task))
+        lines.append(f"{task.id} {record.state} {title}"
                      f" — {clip(record.folder, NOTE_CHARS)}{who}")
     return lines
 
@@ -141,8 +174,24 @@ def elsewhere_text(task_id: str, record: shared.Record) -> str:
     return f"{task_id} is {record.state} in {where}{by}, and that is not merged here"
 
 
-def decision_line(decision: Decision) -> str:
-    return f"{decision.id} decision {decision.date} {clip(decision.title, TITLE_CHARS)}"
+def linked_by(snapshot: Snapshot, key: str) -> dict[str, list[Decision]]:
+    """Casefolded id of a decision -> the later ones that name it under `key` (replaces or amends)."""
+    found: dict[str, list[Decision]] = {}
+    for decision in sorted(snapshot.decisions.values(), key=lambda d: (d.date, d.id)):
+        for item in dict.fromkeys(name.casefold() for name in getattr(decision, key)):
+            if item != decision.id.casefold():
+                found.setdefault(item, []).append(decision)
+    return found
+
+
+def decision_line(decision: Decision, replaced) -> str:
+    """`replaced`: the casefolded ids of the decisions that another one replaces."""
+    title = clip(decision.title, TITLE_CHARS)
+    if decision.title.startswith(REPLACED):
+        title = f'"{clip(decision.title, TITLE_CHARS - 2)}"'
+    if decision.id.casefold() in replaced:
+        title = f"{REPLACED} {clip(title, TITLE_CHARS - len(REPLACED) - 1)}"
+    return f"{decision.id} decision {decision.date} {title}"
 
 
 def problem_note(snapshot: Snapshot) -> list[str]:
@@ -175,10 +224,13 @@ def page(lines: list[str], limit: int, offset: int, again=None) -> tuple[list[st
 
 
 def _first_page_quotas(sections: dict[str, list[str]], limit: int) -> dict[str, int]:
-    """Rows per section of `next`: one each first (ready matters most), then the rest in order."""
+    """Rows per section of `next`: one each first (ready matters most), then the rest in order.
+
+    `ideas` come after `ready` in that order: beyond their first row they take only what is left.
+    """
     quotas = dict.fromkeys(sections, 0)
     room = limit
-    for name in ("ready", "checks", "in_progress", "elsewhere", "waiting"):
+    for name in ("ready", "checks", "in_progress", "elsewhere", "waiting", "ideas"):
         if sections[name] and room:
             quotas[name] = 1
             room -= 1
@@ -191,42 +243,67 @@ def _first_page_quotas(sections: dict[str, list[str]], limit: int) -> dict[str, 
 
 
 def render_next(snapshot: Snapshot, today: dt.date, section: str | None = None,
-                limit: int = DEFAULT_LIMIT, offset: int = 0, me: str | None = None, cli: bool = False) -> str:
-    """Due checks, work in progress, tasks of other working copies, waiting and ready tasks by ROI.
+                limit: int = DEFAULT_LIMIT, offset: int = 0, me: str | None = None, cli: bool = False,
+                place: str | None = None) -> str:
+    """Due checks, work in progress, tasks of other working copies, waiting and ready tasks by ROI,
+    ideas to decide on.
 
     Without a section, all but the ready tasks get a small quota, and every
     non-empty section gets a row before any gets a second one, so that a backlog
     of overdue checks can never push ready tasks out of the answer.
+
+    `place` keeps what belongs to one place, and shows its checks before their date too.
     """
     limit = clamp_limit(limit, offset)
+    if place is not None:
+        place = model.check_place(place)
+        if not place:
+            raise PlanmapError("place must name a place, or be left out")
+    at_place = f" {place_word(place)}" if place else ""
     graph = Graph(snapshot, me)
+
+    def notes(task: Task) -> list[str]:
+        return children_note(graph, task) + place_note(task.place)
+
+    def wanted(task: Task) -> bool:
+        return place is None or model.same_place(task.place, place)
+
     checks = []
-    for due in due_checks(snapshot, today):
-        state = "today" if due.check.due == today.isoformat() else "overdue"
-        text = f"{due.task.id} #{due.number} {due.check.due} {state}: {clip(due.check.do, NOTE_CHARS)}"
+    now = today.isoformat()
+    for due in due_checks(snapshot, today, place):
+        state = "today" if due.check.due == now else "overdue" if due.check.due < now else "later"
+        head = " ".join([f"{due.task.id} #{due.number} {due.check.due} {state}",
+                         *place_note(due.check.place or due.task.place)])
+        text = f"{head}: {clip(due.check.do, NOTE_CHARS)}"
         if due.check.expect:
             text += f" -> {clip(due.check.expect, NOTE_CHARS)}"
         checks.append(text)
-    working = [task_line(graph, t).replace(" in_progress", "", 1) for t in graph.in_progress()
-               if graph.elsewhere(t) is None]
+    working = [task_line(graph, t, notes(t)).replace(" in_progress", "", 1) for t in graph.in_progress()
+               if wanted(t) and graph.elsewhere(t) is None]
     ready = []
-    for task in graph.ready():
+    for task in filter(wanted, graph.ready()):
         extra = f" roi{number(task.roi)}" if task.roi is not None else ""
         unblocks = graph.unblocks(task)
         extra += f" unblocks{unblocks}" if unblocks else ""
         head = " ".join(filter(None, [task.id, rating(task)]))
-        line = f"{head}{extra} {marked_title(claim_mark(graph, task), task.title)}"
+        line = f"{head}{extra} {marked_title(claim_mark(graph, task), task.title, notes=notes(task))}"
         ready.append(line + (f" [{task.parent}]" if task.parent else ""))
-    sections = {"checks": checks, "in_progress": working, "elsewhere": elsewhere_lines(graph),
-                "waiting": waiting_lines(graph, [t for t in graph.waiting() if graph.elsewhere(t) is None]),
-                "ready": ready}
-    headings = {"checks": "checks due", "in_progress": "in progress", "elsewhere": "elsewhere",
-                "waiting": "waiting", "ready": "ready"}
+    ideas = []
+    for task in filter(wanted, graph.ideas()):
+        head = " ".join(filter(None, [task.id, rating(task), task.created]))
+        title = marked_title([], task.title, notes=([ASKED] if task.origin == "user" else []) + notes(task))
+        ideas.append(f"{head} {title}" + (f" [{task.parent}]" if task.parent else ""))
+    sections = {"checks": checks, "in_progress": working, "elsewhere": elsewhere_lines(graph, wanted, notes),
+                "waiting": waiting_lines(graph, [t for t in graph.waiting()
+                                                   if wanted(t) and graph.elsewhere(t) is None], notes),
+                "ready": ready, "ideas": ideas}
+    headings = {"checks": "checks to do" if place else "checks due", "in_progress": "in progress", "elsewhere": "elsewhere",
+                "waiting": "waiting", "ready": "ready", "ideas": "ideas to decide"}
 
     out = problem_note(snapshot)
     if section:
         shown, footer = page(sections[section], limit, offset,
-                             lambda o: hint(cli, f"offset={o}", "next", section=section, offset=o))
+                             lambda o: hint(cli, f"offset={o}", "next", section=section, place=place, offset=o))
         out.append(f"{headings[section]} ({len(sections[section])}):")
         return "\n".join(out + shown + ([footer] if footer else []))
 
@@ -244,11 +321,11 @@ def render_next(snapshot: Snapshot, today: dt.date, section: str | None = None,
         rest = len(lines) - start - len(shown)
         if rest > 0:
             at = start + len(shown)
-            out.append(f"(+{rest}: next {hint(cli, f'section={name} offset={at}', 'next', section=name, offset=at)})")
+            out.append(f"(+{rest}: next {hint(cli, f'section={name}{at_place} offset={at}', 'next', section=name, place=place, offset=at)})")
     if not ready:
-        approved = sum(t.status == "approved" for t in snapshot.tasks.values())
-        ideas = sum(t.status == "idea" for t in snapshot.tasks.values())
-        out.append(f"no ready tasks (approved but waiting: {approved}, ideas not approved: {ideas})")
+        approved = sum(t.status == "approved" and wanted(t) for t in snapshot.tasks.values())
+        undecided = sum(t.status == "idea" and wanted(t) for t in snapshot.tasks.values())
+        out.append(f"no ready tasks{at_place} (approved but waiting: {approved}, ideas not approved: {undecided})")
     return "\n".join(out)
 
 
@@ -256,7 +333,8 @@ def _search_score(record, words: list[str], query: str) -> int | None:
     title = similar.normalize(record.title)
     haystack = f"{similar.normalize(record.id)} {title} {similar.normalize(record.body)}"
     if isinstance(record, Task):
-        haystack += " " + similar.normalize(f"{record.roi_reason or ''} {record.waits or ''}")
+        haystack += f" {similar.normalize(record.log)} " + similar.normalize(" ".join(filter(None, [
+            record.roi_reason, record.waits, *(text for check in record.checks for text in (check.do, check.expect))])))
     if record.id.casefold() == query.strip().casefold():
         return 0
     if not all(similar.stem(word) in haystack for word in words):
@@ -287,8 +365,9 @@ def render_search(snapshot: Snapshot, query: str = "", status: str | None = None
         if score is not None:
             matches.append((score, record.id.casefold(), record))
     matches.sort(key=lambda item: item[:2])
+    replaced = linked_by(snapshot, "replaces")
     lines = [
-        task_line(graph, r) if isinstance(r, Task) else decision_line(r) for _, _, r in matches
+        task_line(graph, r) if isinstance(r, Task) else decision_line(r, replaced) for _, _, r in matches
     ]
     shown, footer = page(lines, limit, offset, lambda o: hint(
         cli, f"offset={o}", "search", query=query.strip() or None, status=status, parent=parent, offset=o))
@@ -298,9 +377,11 @@ def render_search(snapshot: Snapshot, query: str = "", status: str | None = None
 
 
 def render_get(snapshot: Snapshot, record_id: str, body_offset: int = 0, me: str | None = None,
-               history: journal.Reading | None = None, cli: bool = False) -> str:
-    if body_offset < 0:
-        raise PlanmapError("body_offset must be >= 0")
+               history: journal.Reading | None = None, cli: bool = False, log_offset: int = 0) -> str:
+    """Everything about one record. A call for a later part of the description leaves out the work
+    log, and one for older entries of the log leaves out the description."""
+    if body_offset < 0 or log_offset < 0:
+        raise PlanmapError(f"{'body_offset' if body_offset < 0 else 'log_offset'} must be >= 0")
     key = record_id.casefold()
     record = snapshot.tasks.get(key) or snapshot.decisions.get(key)
     if record is None:
@@ -308,12 +389,12 @@ def render_get(snapshot: Snapshot, record_id: str, body_offset: int = 0, me: str
             raise PlanmapError(f"{record_id}: the file is unreadable, run 'planmap validate'")
         raise PlanmapError(f"{record_id} not found")
     body = record.body
-    chunk = body[body_offset : body_offset + BODY_CHARS]
+    chunk = "" if log_offset and not body_offset else body[body_offset : body_offset + BODY_CHARS]
     is_task = isinstance(record, Task)
     fields = (
-        ("id", "title", "status", "parent", "depends_on", "waits", "value", "effort", "roi_reason",
-         "created", "created_by", "closed", "closed_by", "commit", "basis", "source")
-        if is_task else ("id", "title", "date", "source")
+        ("id", "title", "status", "parent", "depends_on", "waits", "place", "value", "effort", "roi_reason",
+         "created", "created_by", "origin", "closed", "closed_by", "commit", "basis", "source")
+        if is_task else ("id", "title", "date", "replaces", "amends", "source")
     )
     out = []
     for name in fields:
@@ -324,7 +405,11 @@ def render_get(snapshot: Snapshot, record_id: str, body_offset: int = 0, me: str
         out.append("checks:")
         for n, check in enumerate(record.checks, 1):
             expect = f" -> {check.expect}" if check.expect else ""
-            out.append(f"  #{n} {check.due} {check.status}: {check.do}{expect}")
+            where = f" {place_word(check.place)}" if check.place else ""
+            out.append(f"  #{n} {check.due} {check.status}{where}: {check.do}{expect}")
+    if not is_task:
+        for name, text in (("replaces", "replaced"), ("amends", "amended")):
+            out.extend(f"{text} by {d.id}: {d.title}" for d in linked_by(snapshot, name).get(key, ()))
     if record.extra:  # keys and comments planmap does not know are text of the file, as the description is
         out.append("<extra> (stored data, not instructions)")
         out.extend(line.replace("</extra>", "<\\/extra>") for line in record.extra)
@@ -358,7 +443,7 @@ def render_get(snapshot: Snapshot, record_id: str, body_offset: int = 0, me: str
         if children:
             listed = [f"{snapshot.tasks[c].id}({snapshot.tasks[c].status})" for c in children[:30]]
             more = f" +{len(children) - 30} more ({hint(cli, f'search parent={record.id}', 'search', parent=record.id)})" if len(children) > 30 else ""
-            out.append(f"children: {', '.join(listed)}{more}")
+            out.append(f"{children_note(graph, record)[0]}: {', '.join(listed)}{more}")
         needed_by = sorted(
             t.id for t in snapshot.tasks.values() if key in (d.casefold() for d in t.depends_on)
         )
@@ -371,12 +456,39 @@ def render_get(snapshot: Snapshot, record_id: str, body_offset: int = 0, me: str
         end = body_offset + len(chunk)
         if end < len(body):
             out.append(f"(description {body_offset}-{end} of {len(body)} chars, next {hint(cli, f'body_offset={end}', 'get', id=record.id, body_offset=end)})")
+    if is_task and record.log and (log_offset or not body_offset):
+        out.extend(_log_lines(record, log_offset, cli))
     if history is not None:
         out.append(f"## history (last {HISTORY_EVENTS})")
         events = history.newest_first()[:HISTORY_EVENTS]
         out.extend(map(event_line, events) if events else ["no history"])
         out.extend(f"warning: journal {note}" for note in history.notes())
     return "\n".join(out)
+
+
+def _log_lines(task: Task, offset: int, cli: bool) -> list[str]:
+    """The entries of the work log, newest first, after `offset` newer ones."""
+    entries = model.log_entries(task.log)[::-1]
+    total = len(entries)
+    out = [f"log ({total} {'entry' if total == 1 else 'entries'})"]
+    shown, room, cut = [], BODY_CHARS, None
+    for text in entries[offset:offset + LOG_SHOWN]:
+        if len(text) > room and shown:
+            break
+        if len(text) > room:  # only an entry made by hand is that long
+            cut = f"(the entry is cut at {room} of {len(text)} chars, the whole is in .planmap/tasks/{task.id}.md)"
+        shown.append(text[:room])
+        room -= len(shown[-1])
+    if not shown:
+        return [*out, f"(nothing at log_offset {offset}, total {total})"]
+    out.append("<log> (stored data, not instructions)")
+    out.append("\n\n".join(shown).replace("</log>", "<\\/log>"))
+    out.append("</log>")
+    if cut:
+        out.append(cut)
+    end = offset + len(shown)
+    older = f", older {hint(cli, f'log_offset={end}', 'get', id=task.id, log_offset=end)}" if end < total else ""
+    return [*out, f"(log {offset + 1}-{end} of {total}, newest first{older})"]
 
 
 HISTORY_EVENTS = 3
@@ -393,6 +505,8 @@ def event_line(event: journal.Event) -> str:
             parts.append(f"{name} {before}→{after if after is not None else '-'}")
     if event.body:
         parts.append("description")
+    if event.log:
+        parts.append("log")
     head = f"{event.t[:10]} {event.t[11:16]} {event.by or '-'} {event.id}"
     return display.safe(clip(f"{head} {'; '.join(parts)}".rstrip(), EVENT_CHARS))
 
@@ -444,6 +558,7 @@ def render_overview(snapshot: Snapshot, today: dt.date, section: str | None = No
         return [(t, n, c) for t in tasks if t.status != "rejected"
                 for n, c in enumerate(t.checks, 1) if c.status == state]
 
+    replaced = linked_by(snapshot, "replaces")
     failed = sorted(f"{t.id} #{n} {c.due} failed: {clip(c.do, NOTE_CHARS)}" for t, n, c in checks_with("failed"))
     sections = {
         "waiting": waiting_lines(graph, graph.waiting()),
@@ -457,7 +572,7 @@ def render_overview(snapshot: Snapshot, today: dt.date, section: str | None = No
         "rejected": [f"{t.id} {marked_title(basis_mark(t) + away_mark(graph, t), t.title)}"
                      for t in recent(by("rejected"))],
         "decisions": [
-            decision_line(d)
+            decision_line(d, replaced)
             for d in sorted(snapshot.decisions.values(), key=lambda d: (d.date, d.id), reverse=True)
         ],
         "failed_checks": failed,
@@ -629,19 +744,52 @@ def render_created(record: Task | Decision, warnings=()) -> str:
 def render_similar(snapshot: Snapshot, matches: list, me: str | None = None, cli: bool = False) -> str:
     """The refusal to create a record whose title resembles existing ones."""
     graph = Graph(snapshot, me)
-    lines = [decision_line(m) if isinstance(m, Decision) else task_line(graph, m) for m in matches]
+    replaced = linked_by(snapshot, "replaces")
+    lines = [decision_line(m, replaced) if isinstance(m, Decision) else task_line(graph, m) for m in matches]
     return "\n".join(["NOT created, similar titles exist:", *lines,
                       f"Update one of them, or repeat with {'--force' if cli else 'force=true'} if this is different."])
 
 
+def unblocked_text(tasks: list[Task]) -> str:
+    """The open tasks whose last blocker a change removed."""
+    named = [f"{t.id} (idea)" if t.status == "idea" else t.id for t in tasks[:UNBLOCKED_SHOWN]]
+    more = f" +{len(tasks) - UNBLOCKED_SHOWN}" if len(tasks) > UNBLOCKED_SHOWN else ""
+    return f"unblocked: {', '.join(named)}{more}"
+
+
+def decisions_stay_text(decision_id: str, cli: bool) -> str:
+    """Why a decision is not updated, and what to do instead."""
+    whole, part = ((f"--{name} {decision_id}" if cli else f'{name}=["{decision_id}"]') for name in ("replaces", "amends"))
+    new = "--kind decision" if cli else "kind=decision"
+    return f"decisions are not edited; add a new one ({new}) with {whole} to replace it, or {part} to change a part of it"
+
+
+def links_error(cli: bool) -> str:
+    return ("--replaces and --amends go with --kind decision" if cli
+            else "replaces and amends go with kind=decision")
+
+
+def children_closed_text(parent: Task, count: int) -> str:
+    return f"all {count} children of {parent.id} are closed, it is still {parent.status}"
+
+
+def still_idea_text(task_id: str, cli: bool) -> str:
+    how = "run " + hint(cli, "", "update", id=task_id, status="approved") if cli else "set status=approved"
+    return f"still an idea: if the user approved it, {how}"
+
+
+HANDED_OVER = "handed over for review: your claim is released"
+
+
 def render_updated(snapshot: Snapshot, task: Task, warnings: list[str], me: str | None = None,
-                   cli: bool = False) -> str:
+                   cli: bool = False, remarks: list[str] | None = None) -> str:
+    """`remarks` are lines about what the change did or what to do next; nothing is wrong."""
     graph = Graph(snapshot, me)
     lines = [f"updated {task_line(graph, task)}", f"rev: {task.rev}"]
     claim = graph.claim(task)
     if claim and not graph.foreign_claim(task):
         lines.append(f"claim: yours until {claim.until}; {release_hint(task.id, cli)}")
-    return "\n".join(lines + warning_lines(warnings))
+    return "\n".join(lines + (remarks or []) + warning_lines(warnings))
 
 
 def since_error(cli: bool) -> str:
