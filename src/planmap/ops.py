@@ -90,6 +90,21 @@ def _existing(snapshot, task_id: str, role: str) -> str:
     return task.id
 
 
+def _linked(snapshot, ids: list[str] | None, role: str) -> list[str]:
+    """The canonical spelling of the decisions a new one replaces or amends."""
+    found = []
+    for item in ids or []:
+        model.check_id(item)
+        decision = snapshot.decisions.get(item.casefold())
+        if decision is None:
+            if snapshot.task(item):
+                raise PlanmapError(f"{role}: {item} is a task, not a decision")
+            hint = " (its file is unreadable, run 'planmap validate')" if item.casefold() in snapshot.names else ""
+            raise PlanmapError(f"{role}: decision {item} not found{hint}")
+        found.append(decision.id)
+    return _unique(found)
+
+
 def _unique(items: list[str]) -> list[str]:
     seen: dict[str, str] = {}
     for item in items:
@@ -249,21 +264,28 @@ def add_task(project: store.Project, title: str, *, task_id: str | None = None, 
 
 
 def add_decision(project: store.Project, title: str, why: str, *, decision_id: str | None = None,
-                 date: str | None = None, force: bool = False, actor: str | None = None,
-                 notes: list[str] | None = None) -> Decision:
+                 date: str | None = None, replaces: list[str] | None = None, amends: list[str] | None = None,
+                 force: bool = False, actor: str | None = None, notes: list[str] | None = None) -> Decision:
     title = _title(title)
     body = model.clean_body(why)
     if not body:
         raise PlanmapError("a decision needs a description: why it was taken")
     with project.lock():
         snapshot = project.load()
+        links = {"replaces": _linked(snapshot, replaces, "replaces"), "amends": _linked(snapshot, amends, "amends")}
+        both = set(links["replaces"]) & set(links["amends"])
+        if both:
+            raise PlanmapError(f"{', '.join(sorted(both))}: either replaced or amended, not both")
         if not force:
-            matches = similar.TitleIndex(snapshot.decisions.values()).find(title)
+            # A decision about the same thing as the one it names is meant to be alike.
+            named = {*links["replaces"], *links["amends"]}
+            matches = similar.TitleIndex(
+                d for d in snapshot.decisions.values() if d.id not in named).find(title)
             if matches:
                 raise SimilarTitles(matches)
         decision = Decision(
             id=_new_or_given_id(snapshot, decision_id, "D"), title=title, body=body,
-            date=model.check_date(date, "date") if date else today().isoformat(),
+            date=model.check_date(date, "date") if date else today().isoformat(), **links,
         )
         project.save(decision, create=True)
         _journal(notes, project, [journal.event("add", decision, None, actor)])
@@ -299,7 +321,7 @@ def update_task(project: store.Project, task_id: str, *, rev: str | None = None,
         task = snapshot.task(task_id)
         if task is None:
             if task_id.casefold() in snapshot.decisions:
-                raise PlanmapError("decisions are not edited; add a new decision that replaces it")
+                raise PlanmapError(query.decisions_stay_text(snapshot.decisions[task_id.casefold()].id, cli))
             _existing(snapshot, task_id, "update")
         before = model.serialize_task(task)
         old = copy.deepcopy(task)
@@ -344,6 +366,14 @@ def update_task(project: store.Project, task_id: str, *, rev: str | None = None,
         if fields.get("append"):
             addition = model.clean_body(fields["append"])
             task.body = f"{task.body}\n\n{addition}" if task.body else addition
+        if fields.get("log"):
+            entry = model.clean_body(fields["log"], "log")
+            if len(entry) > model.LOG_ENTRY_MAX:
+                raise PlanmapError(f"log takes up to {model.LOG_ENTRY_MAX} characters, got {len(entry)}: "
+                                   "shorten it, or split it into several entries")
+            if entry:
+                task.log = model.with_entry(task.log, entry, model.utc_now(), actor)
+        model.check_text(task)
         if "title" in fields:
             task.title = _title(fields["title"])
         if fields.get("value") == 0:
@@ -386,7 +416,7 @@ def update_task(project: store.Project, task_id: str, *, rev: str | None = None,
             if status == "done" and graph.has_open_children(task):
                 warnings.append("has unfinished child tasks")
             told.extend(_consequences(graph, task, old, was_blocked))
-        elif task.status == "idea" and fields.get("append"):
+        elif task.status == "idea" and (fields.get("append") or fields.get("log")):
             told.append(query.still_idea_text(task.id, cli))
         if fields.get("status") == "done" and task.waits and "waits" not in fields:
             warnings.append(f"still waits: {query.clip(task.waits, REPLACED_CHARS)}")
@@ -452,14 +482,17 @@ def add_reply(project: store.Project, title: str, *, kind: str = "task", force: 
     warnings = []
     try:
         if kind == "decision":
-            extra = sorted(set(fields) - {"description"})
+            extra = sorted(set(fields) - {"description", "replaces", "amends"})
             if extra:
-                raise PlanmapError(f"a decision takes only title, description, id; got {', '.join(extra)}")
+                raise PlanmapError("a decision takes only title, description, id, replaces, amends; "
+                                   f"got {', '.join(extra)}")
             record = add_decision(
-                project, title, fields.get("description", ""), decision_id=record_id, force=force,
-                actor=actor, notes=warnings
+                project, title, fields.pop("description", ""), decision_id=record_id, force=force,
+                actor=actor, notes=warnings, **fields
             )
         else:
+            if "replaces" in fields or "amends" in fields:
+                raise PlanmapError(query.links_error(cli))
             record = add_task(project, title, task_id=record_id, force=force, actor=actor, notes=warnings, **fields)
             if record.status == "in_progress" and not actor:
                 warnings.append(NO_CLAIM)

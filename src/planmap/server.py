@@ -25,7 +25,7 @@ UNSUPPORTED_VERSION = -32022
 MAX_LINE = 16 * 1024 * 1024  # bytes in one message; a longer line is read and thrown away in pieces
 DRAIN_CHUNK = 64 * 1024
 ONE_LINE_ARGUMENTS = ("title", "roi_reason", "waits", "commit", "do", "expect", "place")
-BODY_ARGUMENTS = ("description", "append")
+BODY_ARGUMENTS = ("description", "append", "log")
 # The tool list and the instructions follow the files on disk, and no change is announced.
 CACHE = {"ttlMs": 0, "cacheScope": "private"}
 SERVER_INFO = {"name": "planmap", "version": __version__}
@@ -93,7 +93,8 @@ TOOLS = [
     {
         "name": "get",
         "description": "One task or decision in full, with blockers, children and rev; history adds its latest changes.",
-        "inputSchema": _object({"id": _str(), "body_offset": _int(), "history": {"type": "boolean", "description": "last 3 changes"}},
+        "inputSchema": _object({"id": _str(), "body_offset": _int(), "log_offset": _int("older entries"),
+                                "history": {"type": "boolean", "description": "last 3 changes"}},
                                ("id",)),
     },
     {
@@ -108,6 +109,8 @@ TOOLS = [
             **TASK_FIELDS,
             "depends_on": _list(_str(), "ids needed first"),
             "checks": _list(CHECK, "to verify after deploy"),
+            "replaces": _list(_str(), "decisions it replaces"),
+            "amends": _list(_str(), "changes in part"),
             "force": {"type": "boolean"},
         }, ("title",)),
     },
@@ -119,6 +122,7 @@ TOOLS = [
             "status": STATUS,
             "title": _str(),
             "append": _str("add to description"),
+            "log": _str("add a work report, up to 4000 chars"),
             "description": _str("replace description; needs rev"),
             "rev": _str("from get; refused if stale"),
             **TASK_FIELDS,

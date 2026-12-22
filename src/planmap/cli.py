@@ -11,7 +11,7 @@ from .errors import PlanmapError
 from .model import STATUSES
 
 STDIN = "-"
-STDIN_KEYS = ("description", "append")
+STDIN_KEYS = ("description", "append", "log")
 
 
 def cmd_init(args) -> int:
@@ -71,7 +71,7 @@ def tool_arguments(args) -> dict:
     values = {name: value for name, value in vars(args).items() if name not in ("command", "root", "run")}
     piped = [name for name in STDIN_KEYS if values.get(name) == STDIN]
     if len(piped) > 1:
-        raise PlanmapError("only one of --description and --append can be read from stdin")
+        raise PlanmapError(f"only one of {', '.join('--' + name for name in STDIN_KEYS)} can be read from stdin")
     for name in piped:
         try:
             values[name] = sys.stdin.buffer.read().decode("utf-8")
@@ -150,6 +150,7 @@ def _add_tool_commands(commands) -> None:
     get = command("get", "one task or decision in full")
     get.add_argument("id")
     get.add_argument("--body-offset", type=_integer)
+    get.add_argument("--log-offset", type=_integer, help="show entries of the work log older than the N newest")
     get.add_argument("--history", action="store_true", help="add its last 3 changes")
 
     add = command("add", "create a task or record a decision (exit code 1: similar titles, nothing created)")
@@ -160,11 +161,14 @@ def _add_tool_commands(commands) -> None:
     task_fields(add)
     add.add_argument("--depends-on", action="append", help="id needed first; repeatable")
     checks(add, "--checks")
+    add.add_argument("--replaces", action="append", help="for a decision: the one it replaces; repeatable")
+    add.add_argument("--amends", action="append", help="for a decision: the one it changes in part; repeatable")
 
     update = command("update", "change a task; only the given keys change")
     update.add_argument("id")
     update.add_argument("--title")
     update.add_argument("--append", help="add to the description; - reads stdin")
+    update.add_argument("--log", help="add a report to the work log, up to 4000 characters; - reads stdin")
     update.add_argument("--description", help="replace the description, needs --rev; - reads stdin")
     update.add_argument("--rev", help="from get; refused if stale")
     task_fields(update)

@@ -19,6 +19,8 @@ CHECK_STATUSES = ("pending", "passed", "failed")
 BASES = ("assumed",)
 ORIGINS = ("user", "agent")
 PLACE_MAX = 40
+LOG_MARK = "<!-- planmap:log -->"  # in a task file: the description ends here, the work log begins
+LOG_ENTRY_MAX = 4000
 REVIEW = "review"  # the one value of `waits` with a meaning of its own: handed over for review
 ACTOR_MAX = 40
 ACTOR_PUNCTUATION = "._-@#+"
@@ -48,6 +50,9 @@ DEVICE_NAMES = frozenset(  # Windows opens a device instead of such a file, exte
 )
 SOURCE_COMMIT = re.compile(r"commit:[0-9a-fA-F]{4,64}")
 SOURCE_LINES = re.compile(r"([0-9]{1,9})(?:-([0-9]{1,9}))?")
+_LOG_TIME = r"## [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"
+LOG_HEADING = re.compile(rf"{_LOG_TIME}(?: \S+)?[ \t]*")
+_LOG_HEADING_LIKE = re.compile(rf"^(\\*{_LOG_TIME})", re.MULTILINE)
 CLAIM_TIME = "%Y-%m-%dT%H:%M:%SZ"
 CLAIM_TEXT = re.compile(r"holder: (\S+)\nexpires: ([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)\n?")
 
@@ -55,7 +60,7 @@ TASK_KEYS = (
     "id", "title", "status", "parent", "depends_on", "waits", "place", "value", "effort",
     "roi_reason", "created", "created_by", "origin", "closed", "closed_by", "commit", "basis", "source", "checks",
 )
-DECISION_KEYS = ("id", "title", "date", "source")
+DECISION_KEYS = ("id", "title", "date", "replaces", "amends", "source")
 
 
 def check_id(value: str) -> str:
@@ -124,9 +129,51 @@ def clean_body(value: str | None, field: str = "description") -> str:
     if found:
         _refuse(found, field)
     body = value.strip("\n").rstrip()
-    if fm.has_conflict_markers(body.split("\n")):
+    lines = body.split("\n")
+    if fm.has_conflict_markers(lines):
         raise PlanmapError(f"{field} contains git conflict markers")
+    if any(line.strip() == LOG_MARK for line in lines):
+        raise PlanmapError(f"{field} contains the line {LOG_MARK}, which separates the work log in a task file")
     return body
+
+
+def check_text(task: Task) -> None:
+    """The halves of a conflict may come one by one, and together make the file unreadable."""
+    if fm.has_conflict_markers([*task.body.split("\n"), *task.log.split("\n")]):
+        raise PlanmapError("the description and the log together contain git conflict markers")
+
+
+def split_log(text: str) -> tuple[str, str]:
+    """(description, work log) of what follows the frontmatter of a task."""
+    lines = text.split("\n")
+    for index, line in enumerate(lines):
+        if line.rstrip() == LOG_MARK:
+            return "\n".join(lines[:index]).rstrip("\n \t"), "\n".join(lines[index + 1:]).strip("\n")
+    return text, ""
+
+
+def with_entry(log: str, text: str, when: dt.datetime, actor: str | None) -> str:
+    """The log with one more entry. A line of the text that looks like the heading of an entry
+    gets a backslash in front, which Markdown does not show."""
+    heading = f"## {when.strftime(CLAIM_TIME)}" + (f" {actor}" if actor else "")
+    entry = f"{heading}\n\n" + _LOG_HEADING_LIKE.sub(r"\\\1", text)
+    return f"{log}\n\n{entry}" if log else entry
+
+
+def log_entries(log: str) -> list[str]:
+    """The entries as they are written, headings included, oldest first.
+
+    Nothing is dropped: what stands before the first heading is an entry of its own, and an entry
+    whose heading is damaged is the end of the one above it.
+    """
+    entries: list[list[str]] = [[]]
+    for line in log.split("\n"):
+        if LOG_HEADING.fullmatch(line):
+            entries.append([])
+        elif line.rstrip() == LOG_MARK:  # a second one, left by a merge
+            continue
+        entries[-1].append(line)
+    return [text for text in ("\n".join(lines).strip("\n") for lines in entries) if text.strip()]
 
 
 def check_date(value: str, name: str) -> str:
@@ -264,6 +311,7 @@ class Task:
     dropped_end: str = ""  # a forbidden character that reading dropped from the end of the description
     origin: str | None = None  # who proposed it
     place: str | None = None  # where it is done, and its checks that name no place are made
+    log: str = ""  # the work log as written; `log_entries` tells the entries apart
     misread: list[Misread] = field(default_factory=list)
 
     @property
@@ -284,6 +332,8 @@ class Decision:
     source: list[str] = field(default_factory=list)
     trimmed: tuple[tuple[str, str], ...] = ()  # as for a task
     dropped_end: str = ""  # as for a task
+    replaces: list[str] = field(default_factory=list)  # decisions this one takes the place of
+    amends: list[str] = field(default_factory=list)  # decisions it changes in part
     misread: list[Misread] = field(default_factory=list)
 
 
@@ -299,8 +349,13 @@ def _read_place(inline: str, block: list[str] | None = None) -> str | None:
     return check_place(place)
 
 
+def _read_ids(inline: str, block: list[str]) -> list[str]:
+    return [check_id(item) for item in fm.decode_list(inline, block)]
+
+
 # Keys that came after the first versions: a value of the wrong kind must not make a file unreadable.
 _LATER_TASK_KEYS = {"origin": _read_origin, "place": _read_place}
+_LATER_DECISION_KEYS = {"replaces": _read_ids, "amends": _read_ids}
 
 
 def _read_entries(text: str, known: tuple[str, ...], later: dict):
@@ -368,12 +423,14 @@ def _required(values, key: str) -> str:
 
 def parse_task(text: str) -> Task:
     values, extra, body, dropped_end, later = _read_entries(text, TASK_KEYS, _LATER_TASK_KEYS)
+    body, log = split_log(body)
     try:
         task = Task(
             id=check_id(_required(values, "id")),
             title=check_line(_required(values, "title"), "title"),
             status=check_choice(_required(values, "status"), STATUSES, "status"),
             body=body,
+            log=log,
             extra=extra,
             dropped_end=dropped_end,
             **later,
@@ -492,11 +549,12 @@ def serialize_task(task: Task) -> str:
             lines.extend(f"    {key}: {raw}" for key, raw in check.extra)
     else:
         lines.append("checks: []")
-    return _assemble(lines, task.extra, task.body)
+    body = "\n\n".join(filter(None, [task.body, LOG_MARK, task.log])) if task.log else task.body
+    return _assemble(lines, task.extra, body)
 
 
 def parse_decision(text: str) -> Decision:
-    values, extra, body, dropped_end, later = _read_entries(text, DECISION_KEYS, {})
+    values, extra, body, dropped_end, later = _read_entries(text, DECISION_KEYS, _LATER_DECISION_KEYS)
     try:
         return Decision(
             id=check_id(_required(values, "id")),
@@ -521,6 +579,8 @@ def serialize_decision(decision: Decision) -> str:
         f"id: {fm.encode_scalar(decision.id)}",
         f"title: {fm.encode_scalar(decision.title)}",
         f"date: {decision.date}",
+        *(f"{key}: [{', '.join(map(fm.encode_scalar, ids))}]"
+          for key, ids in (("replaces", decision.replaces), ("amends", decision.amends)) if ids),
         *_source_lines(decision.source),
     ]
     return _assemble(lines, decision.extra, decision.body)

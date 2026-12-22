@@ -36,6 +36,16 @@ def validate(project: Project) -> tuple[Snapshot, list[str], list[str]]:
             if graph.has_open_children(task):
                 warnings.append(f"{task.id}: done, but has unfinished child tasks")
 
+    for key, decision in sorted(snapshot.decisions.items()):
+        for role, item in [("replaces", item) for item in decision.replaces] + [
+                ("amends", item) for item in decision.amends]:
+            name = item.casefold()
+            what = ("the decision itself" if name == key else None if name in snapshot.decisions
+                    else "a task, not a decision" if name in snapshot.tasks
+                    else "unreadable file" if name in snapshot.names else "no such decision")
+            if what:
+                warnings.append(f"{decision.id}: {role} {item}: {what}")
+
     errors.extend(f"cycle: {' -> '.join(cycle)}" for cycle in graph.cycles())
     for record in (*(snapshot.tasks[k] for k in sorted(snapshot.tasks)),
                    *(snapshot.decisions[k] for k in sorted(snapshot.decisions))):

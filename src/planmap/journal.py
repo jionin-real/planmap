@@ -79,10 +79,11 @@ def changes(old, new) -> dict[str, list]:
         after = _scalar(getattr(new, name))
         if before != after:
             result[name] = [before, after]
-    if isinstance(new, model.Task):
-        summary = _list_summary(old.depends_on if old else [], new.depends_on)
+    for name in ("depends_on",) if isinstance(new, model.Task) else ("replaces", "amends"):
+        summary = _list_summary(getattr(old, name) if old else [], getattr(new, name))
         if summary:
-            result["depends_on"] = [None, summary]
+            result[name] = [None, summary]
+    if isinstance(new, model.Task):
         summary = _checks_summary(old.checks if old else [], new.checks)
         if summary:
             result["checks"] = [None, summary]
@@ -95,10 +96,11 @@ def event(op: str, record, old, actor: str | None) -> dict | None:
         raise ValueError(op)
     shown = changes(old, record)
     body = (old.body if old else "") != record.body
-    if not shown and not body:
+    log = isinstance(record, model.Task) and (old.log if old else "") != record.log
+    if not shown and not body and not log:
         return None
     return {"kind": "task" if isinstance(record, model.Task) else "decision", "id": record.id,
-            "op": op, "by": actor, "changes": shown, "body": body}
+            "op": op, "by": actor, "changes": shown, "body": body, "log": log}
 
 
 def _line(item: dict, when: dt.datetime, size: int) -> bytes:
@@ -110,6 +112,8 @@ def _line(item: dict, when: dt.datetime, size: int) -> bytes:
             "kind": item["kind"], "id": item["id"], "op": item["op"], "changes": shown}
     if item["body"]:
         data["body"] = True
+    if item.get("log"):
+        data["log"] = True
     model.check_line(data["by"], "by")
     model.check_id(item["id"])
     return json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -185,6 +189,7 @@ class Event:
     op: str
     changes: dict
     body: bool
+    log: bool = False
 
 
 @dataclass
@@ -379,6 +384,6 @@ def _parse(line: bytes) -> Event | None:
                 if value is not None and not isinstance(value, str):
                     return None
                 model.check_line(value, name)
-        return Event(data["t"], by, kind, record, op, shown, data.get("body") is True)
+        return Event(data["t"], by, kind, record, op, shown, data.get("body") is True, data.get("log") is True)
     except (ValueError, PlanmapError, RecursionError):  # UnicodeDecodeError is a ValueError
         return None
