@@ -71,6 +71,7 @@ Commit hashes in this file are after the authorship rewrite.
 | P-34 | for outside readers: no task, review or decision numbers in code and tests, test files named by what they check, the language check covers `docs/internal/` | 2/S = 2 | P-33 | accepted | `05c952d`, merge `64f31c3` |
 | P-35 | v0.4.2: a reviewer closes a task without `force` (decision 51), when a claim's holder last wrote, a hint to release, a rule for handing over to review, `--root` before the command | 5/S = 5 | P-34 | accepted | `d61135d`, `9941656`, `f84d65d`, `ae1d607`, merge `edd6106` |
 | P-36 | v0.5.0: ideas awaiting a decision, what a closing unblocks, origin, place, replaced and amended decisions, a work log, handing over by `waits="review"`, quieter warnings, progress of parents (decision 52) | 5/L = 1.7 | P-35 | accepted | `2d76550`, `12f2fd8`, `7eedeee`, `7c8692b`, merge `305796d` |
+| P-37 | v0.5.1: a waiting task in progress stands in `next` once, the text for an only child | 3/S = 3 | P-36 | waiting | |
 | U-01 | a mock-up of the local UI for approval | 3/S = 3 | P-23 | waiting | |
 | U-02 | a local server and viewing | 3/M = 1.5 | U-01 | waiting | |
 | U-03 | adding and editing | 4/M = 2 | U-02 | waiting | |
@@ -157,6 +158,7 @@ Commit hashes in this file are after the authorship rewrite.
 - P-35, 2026-12-19: CI run 50515645438 on `ae1d607` green in 8 jobs at the first attempt; 583 tests before and after the merge; budget exit 0, tool descriptions unchanged. Windows 3.14 had failed on the old master too (rerun of 48061265335): the runner's Python 3.14.11 brings pip 26.3, which blocks the cp437 codec that writing the `planmap.exe` launcher needs; `tools/smoke.py` now installs pip 26.2.2 first, and the README tells Windows users of pip. Independently on invented data: a reviewer without `force` closes with `done` or `rejected` (the claim is gone, the warning names the holder and the last change), and is refused for `approved`, `deferred`, `idea`, `in_progress` and `claim`; `--root` before and after the command, and two different ones refused. Not checked: a live client, pip 26.3 by hand on Windows.
 - Release v0.4.2, 2026-12-19 (the user's yes): tag on `6370d9d`, GitHub release published; CI run 50516995194 green in 8 jobs at the first attempt. By the public address in temporary directories: updated from v0.4.1, a task claimed by another actor closes without `force`, `setup --write` updates the marked rules block, 9 ok.
 - P-36, 2026-12-22: CI run 51010230571 on `7c8692b` green in 8 jobs; 655 tests before and after the merge; budget exit 0, tool list 4749 to 5608 characters (+18%), `next` +5%, ratio 3.6% typical, 3.3% pessimistic. Independently on invented data, by the command line and MCP: an idea of the user is named when its blocker closes and listed in `next`; work log, hand-over by `waits="review"` and acceptance without `force` or a warning; places, linked decisions, a replaced value named only for another actor; the code of v0.4.2 validates such a plan and its updates lose nothing; 198,480 random work logs read back the same. Not checked: live clients.
+- Release v0.5.0, 2026-12-22 (the user's yes): tag on `cbf6b48`, GitHub release published. CI run 51013084971: 7 jobs green, macOS 3.14 never started (GitHub had no free runner, twice); the commit differs from `7c8692b`, green in all 8 jobs, only in `docs/`. By the public address in temporary directories: updated from v0.4.2, files unchanged by reading, `setup --write` updates the rules, 9 ok, hand-over, acceptance and unblocking work.
 
 ## v1.0.0
 
@@ -164,7 +166,7 @@ All of these before the release (decision 50). State on 2026-12-22:
 
 | Condition | State |
 |---|---|
-| 4 weeks of real use with no change of the format or the six tools; not before early January 2027 | starts again with the release of v0.5.0, which adds keys and parameters (decision 52): four weeks from that day |
+| 4 weeks of real use with no change of the format or the six tools; not before early January 2027 | started again with v0.5.0 on 2026-12-22, which adds keys and parameters (decision 52), so 2027-01-19 at the earliest; P-37 does not restart it |
 | no open remark about wrong or lost data | none open since P-33 |
 | tried with live agents on Windows and on macOS | Windows: yes, a real project on Windows 11 through MCP and the command line (report of 2026-12-19); macOS: no |
 | at least one other person installed and set it up by the README without help | no |
