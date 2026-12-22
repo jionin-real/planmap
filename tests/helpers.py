@@ -1,11 +1,14 @@
 """Shared test fixtures. All task data here is invented."""
 
+import contextlib
+import io
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SRC = Path(__file__).resolve().parent.parent / "src"
 if str(SRC) not in sys.path:
@@ -91,6 +94,60 @@ class ProjectCase(unittest.TestCase):
         task = Task(id=task_id, **fields)
         self.project.save(task)
         return task
+
+
+class BothWays(ProjectCase):
+    """The same project through the command line and through the MCP server."""
+
+    def cli(self, *arguments, actor=None, stdin=None):
+        """(exit code, stdout, stderr) of one command."""
+        from planmap.cli import main
+
+        out, err = io.StringIO(), io.StringIO()
+        environment = {k: v for k, v in os.environ.items() if k != "PLANMAP_ACTOR"}
+        if actor:
+            environment["PLANMAP_ACTOR"] = actor
+        piped = mock.patch("sys.stdin", io.TextIOWrapper(io.BytesIO((stdin or "").encode()), encoding="utf-8"))
+        with mock.patch.dict(os.environ, environment, clear=True), piped, \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                code = main(["--root", str(self.root), *arguments])
+            except SystemExit as stop:
+                code = stop.code
+        return code, out.getvalue(), err.getvalue()
+
+    def ok(self, *arguments, actor=None, stdin=None):
+        code, out, err = self.cli(*arguments, actor=actor, stdin=stdin)
+        self.assertEqual((code, err), (0, ""), out)
+        return out
+
+    def refused(self, *arguments, actor=None, stdin=None):
+        code, out, err = self.cli(*arguments, actor=actor, stdin=stdin)
+        self.assertEqual((code, out), (2, ""), err)
+        return err
+
+    def mcp(self, name, actor="agent-a", failed=False, **arguments):
+        """The text of one tool call."""
+        from planmap import server
+
+        with mock.patch.dict(os.environ, {"PLANMAP_ACTOR": actor}):
+            reply = server.Server(self.root).handle(
+                {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": modern(name=name, arguments=arguments)})
+        text = reply["result"]["content"][0]["text"]
+        self.assertEqual(reply["result"]["isError"], failed, text)
+        return text
+
+    def path(self, record_id, folder="tasks"):
+        return self.root / ".planmap" / folder / f"{record_id}.md"
+
+    def task(self, task_id):
+        return self.project.load().task(task_id)
+
+    def add_lines(self, record_id, lines, folder="tasks"):
+        """Write lines by hand at the end of the frontmatter."""
+        path = self.path(record_id, folder)
+        head, fence, body = path.read_bytes().decode().partition("\n---\n")
+        path.write_bytes((head + "\n" + lines.rstrip("\n") + fence + body).encode())
 
 
 def git(cwd, *args, check=True):

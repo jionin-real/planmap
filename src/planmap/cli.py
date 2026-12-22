@@ -123,6 +123,7 @@ def _add_tool_commands(commands) -> None:
         parser.add_argument("--effort", help="S, M or L")
         parser.add_argument("--roi-reason", help="one line")
         parser.add_argument("--waits", help="event or decision it waits for; not ready while set")
+        parser.add_argument("--origin", help="who proposed it: user or agent")
         parser.add_argument("--force", action="store_true")
 
     def checks(parser, key: str):
@@ -130,7 +131,7 @@ def _add_tool_commands(commands) -> None:
                             help="to verify after deploy; DUE is YYYY-MM-DD, EXPECT may be \"\"; repeatable")
 
     nxt = command("next", "what to do now")
-    nxt.add_argument("--section", help="checks, in_progress, elsewhere, waiting or ready")
+    nxt.add_argument("--section", help="checks, in_progress, elsewhere, waiting, ready or ideas")
     paging(nxt)
 
     search = command("search", "find tasks and decisions")

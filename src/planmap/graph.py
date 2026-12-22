@@ -19,12 +19,13 @@ import datetime as dt
 from dataclasses import dataclass
 
 from . import model, shared
-from .model import OPEN_STATUSES, Check, Claim, Task
+from .model import CLOSED_STATUSES, OPEN_STATUSES, Check, Claim, Task
 from .store import Snapshot
 
 START, END = 0, 1
 WAITING_ORDER = ("in_progress", "approved", "idea", "done")  # deferred and rejected are not listed
 PARKED_STATUSES = ("deferred", "rejected")
+IDEA_VALUE = 4  # an idea worth this much or more is shown for a decision whoever proposed it
 SHOWN_BLOCKERS = 2  # how many `blocker_summary` names
 
 
@@ -125,6 +126,15 @@ class Graph:
             self.tasks[key].status in OPEN_STATUSES for key in self.children.get(task.id.casefold(), ())
         )
 
+    def children_closed(self, task: Task) -> tuple[int, int]:
+        """How many of its children are done or rejected, and how many there are."""
+        keys = self.children.get(task.id.casefold(), ())
+        return sum(self.tasks[key].status in CLOSED_STATUSES for key in keys), len(keys)
+
+    def all_children_closed(self, task: Task) -> bool:
+        closed, total = self.children_closed(task)
+        return total > 0 and closed == total
+
     def parked_by(self, task: Task) -> Task | None:
         """A deferred or rejected parent that puts this task on hold."""
         key = task.id.casefold()
@@ -160,6 +170,19 @@ class Graph:
             and self.elsewhere(task) is None
             and not self.has_blockers(task)
             and not self.has_open_children(task)
+            and self.parked_by(task) is None
+        )
+
+    def is_idea_to_decide(self, task: Task) -> bool:
+        """An idea the user should be asked about now: nothing holds it, and the user proposed it,
+        it is worth much, or all the work below it is finished."""
+        return (
+            task.status == "idea"
+            and task.basis is None
+            and not task.waits
+            and (task.origin == "user" or (task.value or 0) >= IDEA_VALUE or self.all_children_closed(task))
+            and self.elsewhere(task) is None
+            and not self.has_blockers(task)
             and self.parked_by(task) is None
         )
 
@@ -282,6 +305,11 @@ class Graph:
 
     def ready(self) -> list[Task]:
         return sorted((t for t in self.tasks.values() if self.is_ready(t)), key=self.priority)
+
+    def ideas(self) -> list[Task]:
+        """The ideas to decide on, those of the user first."""
+        return sorted((t for t in self.tasks.values() if self.is_idea_to_decide(t)),
+                      key=lambda t: (t.origin != "user", self.priority(t)))
 
     def in_progress(self) -> list[Task]:
         return sorted((t for t in self.tasks.values() if t.status == "in_progress"), key=self.priority)

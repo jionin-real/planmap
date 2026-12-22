@@ -17,6 +17,7 @@ EFFORTS = {"S": 1, "M": 2, "L": 4}
 VALUE_MIN, VALUE_MAX = 1, 5
 CHECK_STATUSES = ("pending", "passed", "failed")
 BASES = ("assumed",)
+ORIGINS = ("user", "agent")
 ACTOR_MAX = 40
 ACTOR_PUNCTUATION = "._-@#+"
 
@@ -50,7 +51,7 @@ CLAIM_TEXT = re.compile(r"holder: (\S+)\nexpires: ([0-9]{4}-[0-9]{2}-[0-9]{2}T[0
 
 TASK_KEYS = (
     "id", "title", "status", "parent", "depends_on", "waits", "value", "effort",
-    "roi_reason", "created", "created_by", "closed", "closed_by", "commit", "basis", "source", "checks",
+    "roi_reason", "created", "created_by", "origin", "closed", "closed_by", "commit", "basis", "source", "checks",
 )
 DECISION_KEYS = ("id", "title", "date", "source")
 
@@ -163,6 +164,20 @@ def clean_actor(value, limit: int = ACTOR_MAX) -> str | None:
     return "".join(ch for ch in text if ch.isalnum() or ch in ACTOR_PUNCTUATION)[:limit] or None
 
 
+@dataclass
+class Misread:
+    """A key with a value of the wrong kind. An older version, which did not know the key, let
+    anyone write it: the file stays readable and the lines stay in it, as those of an unknown key."""
+
+    key: str
+    reason: str
+    lines: list[str]  # as they stand in `extra`
+
+    @property
+    def text(self) -> str:
+        return " ".join([self.lines[0].partition(":")[2], *self.lines[1:]]).strip()
+
+
 def utc_now() -> dt.datetime:
     return dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
 
@@ -227,6 +242,8 @@ class Task:
     rev: str = ""
     trimmed: tuple[tuple[str, str], ...] = ()  # (field, character) that reading the file dropped
     dropped_end: str = ""  # a forbidden character that reading dropped from the end of the description
+    origin: str | None = None  # who proposed it
+    misread: list[Misread] = field(default_factory=list)
 
     @property
     def roi(self) -> float | None:
@@ -246,13 +263,36 @@ class Decision:
     source: list[str] = field(default_factory=list)
     trimmed: tuple[tuple[str, str], ...] = ()  # as for a task
     dropped_end: str = ""  # as for a task
+    misread: list[Misread] = field(default_factory=list)
 
 
-def _read_entries(text: str, known: tuple[str, ...]):
+def _read_origin(inline: str, block: list[str]) -> str | None:
+    origin = _scalar({"origin": (inline, block)}, "origin")
+    return check_choice(origin, ORIGINS, "origin") if origin else None
+
+
+# Keys that came after the first versions: a value of the wrong kind must not make a file unreadable.
+_LATER_TASK_KEYS = {"origin": _read_origin}
+
+
+def _read_entries(text: str, known: tuple[str, ...], later: dict):
+    """`later`: key -> reader of its value; what the reader refuses is kept and named in `misread`."""
     lines, body, cut = fm.split_document(text)
     values: dict[str, tuple[str, list[str]]] = {}
     extra: list[str] = []
-    for key, inline, block in fm.group_entries(lines):
+    fields: dict[str, object] = {"misread": []}
+    entries = fm.group_entries(lines)
+    for key, inline, block in entries:
+        if key in later:
+            try:
+                if sum(other == key for other, _, _ in entries) > 1:
+                    raise PlanmapError(f"'{key}' is given more than once")
+                fields[key] = later[key](inline, block)
+            except PlanmapError as error:
+                kept = [f"{key}: {inline}" if inline else f"{key}:", *block]
+                fields["misread"].append(Misread(key, str(error), kept))
+                extra.extend(kept)
+                continue
         if key is None:
             extra.append(inline)
             extra.extend(block)
@@ -268,7 +308,7 @@ def _read_entries(text: str, known: tuple[str, ...]):
     while extra and not extra[-1].strip():
         extra.pop()
     dropped = _DROPPED.search(cut)
-    return values, extra, body, dropped.group() if dropped else ""
+    return values, extra, body, dropped.group() if dropped else "", fields
 
 
 def _trimmed(values) -> tuple[tuple[str, str], ...]:
@@ -299,7 +339,7 @@ def _required(values, key: str) -> str:
 
 
 def parse_task(text: str) -> Task:
-    values, extra, body, dropped_end = _read_entries(text, TASK_KEYS)
+    values, extra, body, dropped_end, later = _read_entries(text, TASK_KEYS, _LATER_TASK_KEYS)
     try:
         task = Task(
             id=check_id(_required(values, "id")),
@@ -308,6 +348,7 @@ def parse_task(text: str) -> Task:
             body=body,
             extra=extra,
             dropped_end=dropped_end,
+            **later,
         )
         parent = _scalar(values, "parent")
         task.parent = check_id(parent) if parent else None
@@ -369,6 +410,16 @@ def _parse_check(pairs: list[tuple[str, str]]) -> Check:
     )
 
 
+def replace_misread(task: Task, key: str) -> None:
+    """Take the unusable lines of a key out of the record: the key is getting a value, or none."""
+    for item in [item for item in task.misread if item.key == key]:
+        size = len(item.lines)
+        at = next((n for n in range(len(task.extra)) if task.extra[n:n + size] == item.lines), None)
+        if at is not None:
+            del task.extra[at:at + size]
+        task.misread.remove(item)
+
+
 def serialize_task(task: Task) -> str:
     enc = fm.encode_scalar
     lines = [
@@ -384,6 +435,7 @@ def serialize_task(task: Task) -> str:
         f"roi_reason: {enc(task.roi_reason)}",
         f"created: {task.created or ''}",
         *([f"created_by: {enc(task.created_by)}"] if task.created_by else []),
+        *([f"origin: {task.origin}"] if task.origin else []),
         f"closed: {task.closed or ''}",
         *([f"closed_by: {enc(task.closed_by)}"] if task.closed_by else []),
         f"commit: {enc(task.commit)}",
@@ -404,7 +456,7 @@ def serialize_task(task: Task) -> str:
 
 
 def parse_decision(text: str) -> Decision:
-    values, extra, body, dropped_end = _read_entries(text, DECISION_KEYS)
+    values, extra, body, dropped_end, later = _read_entries(text, DECISION_KEYS, {})
     try:
         return Decision(
             id=check_id(_required(values, "id")),
@@ -415,6 +467,7 @@ def parse_decision(text: str) -> Decision:
             source=_read_source(values),
             trimmed=_trimmed(values),
             dropped_end=dropped_end,
+            **later,
         )
     except ParseError:
         raise

@@ -14,7 +14,7 @@ from pathlib import Path
 
 from . import __version__, journal, model, ops, query, shared
 from .errors import PlanmapError
-from .model import CHECK_STATUSES, EFFORTS, STATUSES
+from .model import CHECK_STATUSES, EFFORTS, ORIGINS, STATUSES
 from .store import Binding, Project
 
 PROTOCOL_VERSIONS = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")  # with initialize
@@ -69,13 +69,14 @@ TASK_FIELDS = {
     "effort": _str(enum=list(EFFORTS)),
     "roi_reason": _str("one line"),
     "waits": _str("awaited event or decision; not ready"),
+    "origin": _str("who proposed it", enum=list(ORIGINS)),
 }
 
 TOOLS = [
     {
         "name": "next",
-        "description": "What to do now: due post-deploy checks, tasks in progress, ready tasks by ROI.",
-        "inputSchema": _object({"section": _str(enum=["checks", "in_progress", "elsewhere", "waiting", "ready"]), **PAGING}),
+        "description": "What to do now: due post-deploy checks, tasks in progress, ready tasks by ROI, ideas to decide.",
+        "inputSchema": _object({"section": _str(enum=["checks", "in_progress", "elsewhere", "waiting", "ready", "ideas"]), **PAGING}),
     },
     {
         "name": "search",
@@ -110,7 +111,7 @@ TOOLS = [
     },
     {
         "name": "update",
-        "description": "Change a task; only passed fields change. Clear: \"\" for parent, effort, roi_reason, waits, commit; 0 for value.",
+        "description": "Change a task; only passed fields change. Clear: \"\" for parent, effort, roi_reason, waits, origin, commit; 0 for value.",
         "inputSchema": _object({
             "id": _str(),
             "status": STATUS,
@@ -120,6 +121,7 @@ TOOLS = [
             "rev": _str("from get; refused if stale"),
             **TASK_FIELDS,
             "effort": _str(enum=[*EFFORTS, ""]),
+            "origin": _str(enum=[*ORIGINS, ""]),
             "depends_add": _list(_str()),
             "depends_remove": _list(_str()),
             "commit": _str("hash that finished it"),

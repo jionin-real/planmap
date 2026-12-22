@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import re
 import shlex
 
 from . import display, journal, model, shared, similar
@@ -19,6 +20,10 @@ HEAD_QUOTA = 3  # due checks, work in progress and waiting tasks on the first pa
 BODY_CHARS = 8000
 HOLDER_HEAD, HOLDER_TAIL = 8, 5  # a long holder keeps its random suffix
 ELSEWHERE = "(elsewhere)"
+ASKED = "asked by user"
+MIN_TITLE = 16  # what notes leave of a title, where the marks have left as much
+_NOTE_LIKE = re.compile(rf"{ASKED}\b|children \d+/\d+")
+UNBLOCKED_SHOWN = 5
 
 
 def hint(cli: bool, mcp: str, tool: str, **keys) -> str:
@@ -75,38 +80,51 @@ def away_mark(graph: Graph, task: Task) -> list[str]:
     return [ELSEWHERE] if graph.elsewhere(task) else []
 
 
+def children_note(graph: Graph, task: Task) -> list[str]:
+    """'children 2/3': how many of a parent's children are closed."""
+    closed, total = graph.children_closed(task)
+    return [f"children {closed}/{total}"] if total else []
+
+
 def _looks_like_mark(title: str) -> bool:
+    if _NOTE_LIKE.match(title):
+        return True
     words = title.split(None, 1)
     return title.startswith(("(mine)", "@", ELSEWHERE)) or bool(words) and words[0].casefold() == "assumed"
 
 
-def marked_title(marks: list[str], title: str, size: int = TITLE_CHARS) -> str:
+def marked_title(marks: list[str], title: str, size: int = TITLE_CHARS, notes: list[str] | None = None) -> str:
     """Marks take their room from the title, so a marked line is no longer than a plain one.
 
-    A title that starts like a mark is shown in double quotes, so it is not taken for one.
+    `notes` stand before the marks and take room too, but leave MIN_TITLE characters.
+    A title that starts like either is shown in double quotes, so it is not taken for one.
     """
     room = size - sum(len(mark) + 1 for mark in marks)
+    if notes:
+        room = max(min(room, MIN_TITLE), room - sum(len(note) + 1 for note in notes))
+        marks = [*notes, *marks]
     if _looks_like_mark(title):
         return " ".join([*marks, f'"{clip(title, room - 2)}"'])
     return " ".join([*marks, clip(title, room)])
 
 
-def task_line(graph: Graph, task: Task) -> str:
+def task_line(graph: Graph, task: Task, notes: list[str] | None = None) -> str:
     parts = [task.id, task.status, *filter(None, [rating(task)])]
     if graph.is_blocked(task):
         count, first = graph.blocker_summary(task)
         more = f",+{count - len(first)}" if count > len(first) else ""
         parts.append(f"blocked({','.join(first)}{more})")
-    parts.append(marked_title(basis_mark(task) + claim_mark(graph, task) + away_mark(graph, task), task.title))
+    parts.append(marked_title(basis_mark(task) + claim_mark(graph, task) + away_mark(graph, task), task.title,
+                              notes=notes))
     if task.parent:
         parts.append(f"[{task.parent}]")
     return " ".join(parts)
 
 
-def waiting_lines(graph: Graph, tasks: list[Task]) -> list[str]:
+def waiting_lines(graph: Graph, tasks: list[Task], notes=lambda task: None) -> list[str]:
     return [
         f"{t.id} {t.status} "
-        f"{marked_title(basis_mark(t) + claim_mark(graph, t) + away_mark(graph, t), t.title, NOTE_CHARS)}"
+        f"{marked_title(basis_mark(t) + claim_mark(graph, t) + away_mark(graph, t), t.title, NOTE_CHARS, notes(t))}"
         f" — {clip(t.waits, NOTE_CHARS)}"
         for t in tasks
     ]
@@ -125,7 +143,8 @@ def elsewhere_lines(graph: Graph) -> list[str]:
         who = f", @{short_holder(record.holder)}" if record.holder else ""
         if record.expires:
             who += f" {'until' if record.live(now) else 'expired'} {_until(record)}"
-        lines.append(f"{task.id} {record.state} {marked_title(basis_mark(task), task.title, NOTE_CHARS)}"
+        title = marked_title(basis_mark(task), task.title, NOTE_CHARS, children_note(graph, task))
+        lines.append(f"{task.id} {record.state} {title}"
                      f" — {clip(record.folder, NOTE_CHARS)}{who}")
     return lines
 
@@ -175,10 +194,13 @@ def page(lines: list[str], limit: int, offset: int, again=None) -> tuple[list[st
 
 
 def _first_page_quotas(sections: dict[str, list[str]], limit: int) -> dict[str, int]:
-    """Rows per section of `next`: one each first (ready matters most), then the rest in order."""
+    """Rows per section of `next`: one each first (ready matters most), then the rest in order.
+
+    `ideas` come after `ready` in that order: beyond their first row they take only what is left.
+    """
     quotas = dict.fromkeys(sections, 0)
     room = limit
-    for name in ("ready", "checks", "in_progress", "elsewhere", "waiting"):
+    for name in ("ready", "checks", "in_progress", "elsewhere", "waiting", "ideas"):
         if sections[name] and room:
             quotas[name] = 1
             room -= 1
@@ -192,7 +214,8 @@ def _first_page_quotas(sections: dict[str, list[str]], limit: int) -> dict[str, 
 
 def render_next(snapshot: Snapshot, today: dt.date, section: str | None = None,
                 limit: int = DEFAULT_LIMIT, offset: int = 0, me: str | None = None, cli: bool = False) -> str:
-    """Due checks, work in progress, tasks of other working copies, waiting and ready tasks by ROI.
+    """Due checks, work in progress, tasks of other working copies, waiting and ready tasks by ROI,
+    ideas to decide on.
 
     Without a section, all but the ready tasks get a small quota, and every
     non-empty section gets a row before any gets a second one, so that a backlog
@@ -200,6 +223,10 @@ def render_next(snapshot: Snapshot, today: dt.date, section: str | None = None,
     """
     limit = clamp_limit(limit, offset)
     graph = Graph(snapshot, me)
+
+    def notes(task: Task) -> list[str]:
+        return children_note(graph, task)
+
     checks = []
     for due in due_checks(snapshot, today):
         state = "today" if due.check.due == today.isoformat() else "overdue"
@@ -207,7 +234,7 @@ def render_next(snapshot: Snapshot, today: dt.date, section: str | None = None,
         if due.check.expect:
             text += f" -> {clip(due.check.expect, NOTE_CHARS)}"
         checks.append(text)
-    working = [task_line(graph, t).replace(" in_progress", "", 1) for t in graph.in_progress()
+    working = [task_line(graph, t, notes(t)).replace(" in_progress", "", 1) for t in graph.in_progress()
                if graph.elsewhere(t) is None]
     ready = []
     for task in graph.ready():
@@ -215,13 +242,18 @@ def render_next(snapshot: Snapshot, today: dt.date, section: str | None = None,
         unblocks = graph.unblocks(task)
         extra += f" unblocks{unblocks}" if unblocks else ""
         head = " ".join(filter(None, [task.id, rating(task)]))
-        line = f"{head}{extra} {marked_title(claim_mark(graph, task), task.title)}"
+        line = f"{head}{extra} {marked_title(claim_mark(graph, task), task.title, notes=notes(task))}"
         ready.append(line + (f" [{task.parent}]" if task.parent else ""))
+    ideas = []
+    for task in graph.ideas():
+        head = " ".join(filter(None, [task.id, rating(task), task.created]))
+        title = marked_title([], task.title, notes=([ASKED] if task.origin == "user" else []) + notes(task))
+        ideas.append(f"{head} {title}" + (f" [{task.parent}]" if task.parent else ""))
     sections = {"checks": checks, "in_progress": working, "elsewhere": elsewhere_lines(graph),
-                "waiting": waiting_lines(graph, [t for t in graph.waiting() if graph.elsewhere(t) is None]),
-                "ready": ready}
+                "waiting": waiting_lines(graph, [t for t in graph.waiting() if graph.elsewhere(t) is None], notes),
+                "ready": ready, "ideas": ideas}
     headings = {"checks": "checks due", "in_progress": "in progress", "elsewhere": "elsewhere",
-                "waiting": "waiting", "ready": "ready"}
+                "waiting": "waiting", "ready": "ready", "ideas": "ideas to decide"}
 
     out = problem_note(snapshot)
     if section:
@@ -247,8 +279,8 @@ def render_next(snapshot: Snapshot, today: dt.date, section: str | None = None,
             out.append(f"(+{rest}: next {hint(cli, f'section={name} offset={at}', 'next', section=name, offset=at)})")
     if not ready:
         approved = sum(t.status == "approved" for t in snapshot.tasks.values())
-        ideas = sum(t.status == "idea" for t in snapshot.tasks.values())
-        out.append(f"no ready tasks (approved but waiting: {approved}, ideas not approved: {ideas})")
+        undecided = sum(t.status == "idea" for t in snapshot.tasks.values())
+        out.append(f"no ready tasks (approved but waiting: {approved}, ideas not approved: {undecided})")
     return "\n".join(out)
 
 
@@ -312,7 +344,7 @@ def render_get(snapshot: Snapshot, record_id: str, body_offset: int = 0, me: str
     is_task = isinstance(record, Task)
     fields = (
         ("id", "title", "status", "parent", "depends_on", "waits", "value", "effort", "roi_reason",
-         "created", "created_by", "closed", "closed_by", "commit", "basis", "source")
+         "created", "created_by", "origin", "closed", "closed_by", "commit", "basis", "source")
         if is_task else ("id", "title", "date", "source")
     )
     out = []
@@ -358,7 +390,7 @@ def render_get(snapshot: Snapshot, record_id: str, body_offset: int = 0, me: str
         if children:
             listed = [f"{snapshot.tasks[c].id}({snapshot.tasks[c].status})" for c in children[:30]]
             more = f" +{len(children) - 30} more ({hint(cli, f'search parent={record.id}', 'search', parent=record.id)})" if len(children) > 30 else ""
-            out.append(f"children: {', '.join(listed)}{more}")
+            out.append(f"{children_note(graph, record)[0]}: {', '.join(listed)}{more}")
         needed_by = sorted(
             t.id for t in snapshot.tasks.values() if key in (d.casefold() for d in t.depends_on)
         )
@@ -634,14 +666,31 @@ def render_similar(snapshot: Snapshot, matches: list, me: str | None = None, cli
                       f"Update one of them, or repeat with {'--force' if cli else 'force=true'} if this is different."])
 
 
+def unblocked_text(tasks: list[Task]) -> str:
+    """The open tasks whose last blocker a change removed."""
+    named = [f"{t.id} (idea)" if t.status == "idea" else t.id for t in tasks[:UNBLOCKED_SHOWN]]
+    more = f" +{len(tasks) - UNBLOCKED_SHOWN}" if len(tasks) > UNBLOCKED_SHOWN else ""
+    return f"unblocked: {', '.join(named)}{more}"
+
+
+def children_closed_text(parent: Task, count: int) -> str:
+    return f"all {count} children of {parent.id} are closed, it is still {parent.status}"
+
+
+def still_idea_text(task_id: str, cli: bool) -> str:
+    how = "run " + hint(cli, "", "update", id=task_id, status="approved") if cli else "set status=approved"
+    return f"still an idea: if the user approved it, {how}"
+
+
 def render_updated(snapshot: Snapshot, task: Task, warnings: list[str], me: str | None = None,
-                   cli: bool = False) -> str:
+                   cli: bool = False, remarks: list[str] | None = None) -> str:
+    """`remarks` are lines about what the change did or what to do next; nothing is wrong."""
     graph = Graph(snapshot, me)
     lines = [f"updated {task_line(graph, task)}", f"rev: {task.rev}"]
     claim = graph.claim(task)
     if claim and not graph.foreign_claim(task):
         lines.append(f"claim: yours until {claim.until}; {release_hint(task.id, cli)}")
-    return "\n".join(lines + warning_lines(warnings))
+    return "\n".join(lines + (remarks or []) + warning_lines(warnings))
 
 
 def since_error(cli: bool) -> str:

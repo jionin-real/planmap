@@ -121,24 +121,40 @@ def _apply_simple_fields(task: Task, fields: dict) -> None:
         task.roi_reason = model.one_line(fields["roi_reason"])
     if "waits" in fields:
         task.waits = model.one_line(fields["waits"], "waits")
+    if "origin" in fields:
+        model.replace_misread(task, "origin")
+        task.origin = model.check_choice(fields["origin"], model.ORIGINS, "origin") if fields["origin"] else None
     if "commit" in fields:
         task.commit = model.one_line(fields["commit"])
 
 
 REPLACED_CHARS = 60
-REPLACED_FIELDS = ("title", "parent", "value", "effort", "roi_reason", "commit", "waits")
+REPLACED_FIELDS = ("title", "parent", "value", "effort", "roi_reason", "commit", "waits", "origin")
 
 
 def _replaced(old: Task, task: Task, fields: dict) -> list[str]:
     """What an update without `rev` overwrote: one warning per field, with the old value."""
     out = []
     for name in REPLACED_FIELDS:
-        before = getattr(old, name)
+        before = getattr(old, name) or ", ".join(item.text for item in old.misread if item.key == name)
         if name in fields and before not in (None, "") and before != getattr(task, name):
             out.append(f'no rev given, replaced {name} "{query.clip(str(before), REPLACED_CHARS)}"')
     dropped = [item for item in old.depends_on if item not in task.depends_on]
     if dropped:
         out.append(f'no rev given, removed depends_on "{query.clip(", ".join(dropped), REPLACED_CHARS)}"')
+    return out
+
+
+def _consequences(graph: Graph, task: Task, old: Task, was_blocked: list[Task]) -> list[str]:
+    """What a change of status did to other tasks: whom it unblocked, and a parent left with no open child."""
+    out = []
+    freed = [t for t in was_blocked if t is not task and t.status in model.OPEN_STATUSES and not graph.is_blocked(t)]
+    if freed:
+        out.append(query.unblocked_text(sorted(freed, key=graph.priority)))
+    parent = graph.tasks.get(task.parent.casefold()) if task.parent else None
+    if (parent and parent.status in model.OPEN_STATUSES and task.status in CLOSED_STATUSES
+            and old.status not in CLOSED_STATUSES and graph.all_children_closed(parent)):
+        out.append(query.children_closed_text(parent, graph.children_closed(parent)[1]))
     return out
 
 
@@ -230,8 +246,10 @@ def add_decision(project: store.Project, title: str, why: str, *, decision_id: s
 
 def update_task(project: store.Project, task_id: str, *, rev: str | None = None,
                 actor: str | None = None, claim: int | None = None, force: bool = False,
-                confirm: bool = False, cli: bool = False, **fields) -> tuple[Task, list[str]]:
-    """Change the named fields only. Returns the task and warnings.
+                confirm: bool = False, cli: bool = False, remarks: list[str] | None = None,
+                **fields) -> tuple[Task, list[str]]:
+    """Change the named fields only. Returns the task and warnings; what else the change did,
+    and nobody needs to mend, is added to `remarks`.
 
     Someone else's claim guards the status and the claim itself unless `force`. So does what
     another working copy of the clone left: its claim in force, or a task it has closed or put off.
@@ -244,6 +262,7 @@ def update_task(project: store.Project, task_id: str, *, rev: str | None = None,
         raise PlanmapError(f"claim must be 0 (release) or 1-{CLAIM_MAX_MINUTES} minutes, got {claim}")
     warnings: list[str] = []
     warnings_journal: list[str] = []
+    told = remarks if remarks is not None else []
     # The shared lock is taken inside the project lock, always in this order.
     writing = claim is not None or "status" in fields
     with project.lock(), shared.peers(project, writing) as peers:
@@ -269,6 +288,8 @@ def update_task(project: store.Project, task_id: str, *, rev: str | None = None,
         status = None
         if "status" in fields:
             status = model.check_choice(fields["status"], STATUSES, "status")
+        # Taken now: the graph reads the tasks when first asked, and the task is about to change.
+        was_blocked = [t for t in snapshot.tasks.values() if graph.is_blocked(t)] if status == "done" else []
         takes = status == "in_progress"
         moves = status is not None and status != task.status
         touches_claim = claim is not None or takes or moves
@@ -336,6 +357,9 @@ def update_task(project: store.Project, task_id: str, *, rev: str | None = None,
                 warnings.append(f"still blocked by {', '.join(graph.blockers(task))}")
             if status == "done" and graph.has_open_children(task):
                 warnings.append("has unfinished child tasks")
+            told.extend(_consequences(graph, task, old, was_blocked))
+        elif task.status == "idea" and fields.get("append"):
+            told.append(query.still_idea_text(task.id, cli))
         if fields.get("status") == "done" and task.waits and "waits" not in fields:
             warnings.append(f"still waits: {query.clip(task.waits, REPLACED_CHARS)}")
 
@@ -412,7 +436,8 @@ def add_reply(project: store.Project, title: str, *, kind: str = "task", force: 
 
 def update_reply(project: store.Project, task_id: str, *, actor: str | None = None, cli: bool = False,
                  **fields) -> str:
-    task, warnings = update_task(project, task_id, actor=actor, cli=cli, **fields)
+    remarks: list[str] = []
+    task, warnings = update_task(project, task_id, actor=actor, cli=cli, remarks=remarks, **fields)
     if fields.get("status") == "in_progress" and not actor:
         warnings.append(NO_CLAIM)
-    return query.render_updated(shared.load(project), task, _last(warnings), actor, cli)
+    return query.render_updated(shared.load(project), task, _last(warnings), actor, cli, remarks)
