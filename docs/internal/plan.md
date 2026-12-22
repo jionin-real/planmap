@@ -70,6 +70,7 @@ Commit hashes in this file are after the authorship rewrite.
 | P-33 | v0.4.1: read the TOML 1.1 forms that Codex reads (`setup` refuses and `doctor` fails on them), warn about a character dropped at the end of a description, a steadier growth test | 4/S = 4 | P-32 | accepted | `f691ab4`, merge `2a17a0b` |
 | P-34 | for outside readers: no task, review or decision numbers in code and tests, test files named by what they check, the language check covers `docs/internal/` | 2/S = 2 | P-33 | accepted | `05c952d`, merge `64f31c3` |
 | P-35 | v0.4.2: a reviewer closes a task without `force` (decision 51), when a claim's holder last wrote, a hint to release, a rule for handing over to review, `--root` before the command | 5/S = 5 | P-34 | accepted | `d61135d`, `9941656`, `f84d65d`, `ae1d607`, merge `edd6106` |
+| P-36 | v0.5.0: ideas awaiting a decision, what a closing unblocks, origin, place, replaced and amended decisions, a work log, handing over by `waits="review"`, quieter warnings, progress of parents (decision 52) | 5/L = 1.7 | P-35 | waiting | |
 | U-01 | a mock-up of the local UI for approval | 3/S = 3 | P-23 | waiting | |
 | U-02 | a local server and viewing | 3/M = 1.5 | U-01 | waiting | |
 | U-03 | adding and editing | 4/M = 2 | U-02 | waiting | |
@@ -157,11 +158,11 @@ Commit hashes in this file are after the authorship rewrite.
 
 ## v1.0.0
 
-All of these before the release (decision 50). State on 2026-12-19:
+All of these before the release (decision 50). State on 2026-12-22:
 
 | Condition | State |
 |---|---|
-| 4 weeks of real use with no change of the format or the six tools; not before early January 2027 | started with v0.4.0 on 2026-12-08, so 2027-01-05 at the earliest; P-33 and P-35 do not restart it (no change of format or tool parameters; P-35 lifts a refusal) |
+| 4 weeks of real use with no change of the format or the six tools; not before early January 2027 | starts again with the release of v0.5.0, which adds keys and parameters (decision 52): four weeks from that day |
 | no open remark about wrong or lost data | none open since P-33 |
 | tried with live agents on Windows and on macOS | Windows: yes, a real project on Windows 11 through MCP and the command line (report of 2026-12-19); macOS: no |
 | at least one other person installed and set it up by the README without help | no |
