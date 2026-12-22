@@ -57,8 +57,15 @@ changed or reused. Generated ids are `T-XXXX` / `D-XXXX` from
         do: Open the home page on a slow network
         expect: First screen under 2 s
         status: pending
+        place: phone
     ---
     Free-form markdown description.
+
+    <!-- planmap:log -->
+
+    ## 2026-12-22T08:24:38Z claude-code#7Q2F
+
+    A report on the work.
 
 | Key | Required | Value |
 |---|---|---|
@@ -70,13 +77,15 @@ changed or reused. Generated ids are `T-XXXX` / `D-XXXX` from
 | `effort` | no | `S`, `M`, `L` |
 | `roi_reason`, `commit` | no | single line |
 | `waits` | no | single line: an event or a decision the task waits for; written only when not empty |
+| `place` | no | one label, up to 40 characters: where the task is done; compared ignoring case |
+| `origin` | no | `user` or `agent`: who proposed the task |
 | `created`, `closed` | no | `YYYY-MM-DD` |
 | `created_by`, `closed_by` | no | actor name, single printable line, self-declared |
 | `basis` | no | `assumed` |
 | `source` | no | list of `path:line`, `path:first-last` or `commit:<hash>` |
-| `checks` | no | `due`, `do` required; `expect`; `status`: `pending`, `passed`, `failed` |
+| `checks` | no | `due`, `do` required; `expect`; `status`: `pending`, `passed`, `failed`; `place`: where it is made, else the place of the task |
 
-`created_by`, `closed_by`, `basis` and `source` are written only when not empty, so
+`created_by`, `closed_by`, `basis`, `source`, `origin` and `place` are written only when not empty, so
 older files gain no keys until one of these gets a value. There is no `updated_by`:
 it would turn concurrent edits of different fields into merge conflicts; git history
 says who changed what.
@@ -100,7 +109,9 @@ commit is "not checked"; a missing commit is reported with the repository's path
 
 A task with `waits` is never ready. It is listed apart, under `waiting`, in `next` and
 `overview`, `done` tasks included, `deferred` and `rejected` ones not. Only `waits=""`
-clears it; no date and no change of status does. Its children and the tasks that
+clears it; no date and no change of status does, with one exception: `review`, in any case of
+letters, is a reserved word for "handed over for review". Setting it releases the caller's own
+claim (an explicit `claim` goes first), and a change to `done` or `rejected` clears it. Its children and the tasks that
 depend on it are not affected by the field. A check still requires a date. The format
 stays version 1: planmap 0.1.0 reads such a file and keeps the line, but ignores it
 and may show the task as ready.
@@ -112,11 +123,31 @@ No tool argument sets `basis` or `source`. `import` sets `basis: assumed` on a t
 from the intermediate format unless it names at least one source and every one is
 verified.
 
+### Work log
+
+Reports are kept apart from the description. The first line that is exactly `<!-- planmap:log -->`
+(spaces after it are ignored) ends the description; entries follow, oldest first. An entry
+starts with a line `## <UTC time to the second> <actor>`, the actor left out if there is none, and
+an empty line. A line of the text that looks like such a heading is written with `\` in front.
+
+- `update log=…` adds an entry of up to 4000 characters. `append` and `description` never touch
+  the log, and a text with the marker line is refused in all three, and by `import`.
+- Nothing is lost in a log changed by hand: text before the first heading is an entry of its own, an
+  entry with a damaged heading is the end of the one above, a second marker line is passed over.
+- `get` shows up to 3 entries, newest first, and up to 8000 characters of them; `log_offset` goes on.
+- The log counts for `rev`. planmap 0.4.2 and older take the whole for the description: they keep
+  it, their `append` adds to the last entry, and replacing the description there removes the log.
+
 ## Decision
 
 Keys `id`, `title` (what was decided), `date`; optional `source` in the same form
 as a task's, written only when not empty; the body says why. A `source` of another
 form makes the file unreadable. Decisions have no `basis`.
+
+`replaces` and `amends`, written only when not empty, are inline lists of ids of decisions that this one
+takes the place of or changes in part. They are set by `add` only, and one id is not in both. The older
+decision is not changed: `get` and the lists find the links from the newer one. `validate` warns
+about an id that is missing, a task, or the decision itself.
 
 ## Journal
 
@@ -130,8 +161,9 @@ object, UTF-8, at most 4096 bytes, no control or bidirectional characters:
   `op`: `add`, `update` or `import` (one line per imported record).
 - `changes`: field to `[before, after]`, values at most 80 characters, `null` for "nothing". Lists
   and checks are one short summary in `after`: `+T-4 -T-2`, `#2 pending→passed`.
-  Fields: title, status, parent, value, effort, roi_reason, waits, commit, basis, closed (tasks);
-  title, date (decisions). `body: true` says the description changed; its text is never written.
+  Fields: title, status, parent, value, effort, roi_reason, waits, commit, basis, closed, origin,
+  place (tasks); title, date, and the lists replaces and amends (decisions). `body: true` says the
+  description changed, `log: true` the work log; their text is never written.
 - Claims are not journaled. An update that changes nothing writes nothing.
 - The journal is not a source of truth. A line that cannot be used (broken text, a git conflict
   marker, another shape) is skipped and `validate` warns with the file name and the count. A
@@ -156,6 +188,8 @@ object, UTF-8, at most 4096 bytes, no control or bidirectional characters:
   one-line value makes the file unreadable. The same characters at the end of a description are
   dropped too, the next write of the file removes them, and `validate` warns.
 - A value that a YAML reader would take for a date, a number or a special word (`2026-01-02`, `1_000`, `0x10`, `0o7`, `0b1`, `1:30`, `.inf`, `.nan`, `yes`, `null`) is written in quotes, so any YAML reader gets the same text back; planmap reads such values with or without quotes.
+- `origin`, `place`, `replaces` and `amends` came after the first versions, so a value of the wrong kind
+  does not make the file unreadable: it is kept as written, like an unknown key, and `validate` warns.
 - Unknown keys are kept. Comments are kept, but comments inside a known block move
   to the end of the frontmatter on rewrite.
 - Conflict markers, duplicate keys or invalid values make the file unreadable; it

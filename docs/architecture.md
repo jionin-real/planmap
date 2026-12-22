@@ -56,7 +56,7 @@ Russian words remain only as recognized input (importer, similar).
 - After a rename or link the folder is `fsync`ed on POSIX (`osfiles.sync_directory`); Windows has no such call.
 - `import` asks git before it takes the project lock and plans again under the lock from the answers it has: no external program runs while the lock is held.
 - Claims are local state: ignored by git, never part of a task file. A claim is in force only while its task is `in_progress` (`Graph`), so a claim left by a killed process on another task holds nothing.
-- Readiness is decided in one place (`Graph.is_ready`): `approved`, not `assumed`, no `waits`, no foreign claim, no counting record of another working copy, no blockers, no open children, not parked by a parent.
+- Readiness is decided in one place (`Graph.is_ready`): `approved`, not `assumed`, no `waits`, no foreign claim, no counting record of another working copy, no blockers, no open children, not parked by a parent. What `next` lists under `ideas` is decided beside it (`Graph.is_idea_to_decide`).
 - The shared record is written after the claim and the task file, under the project lock and then the shared one; a failure to share is a warning, never an undone change.
 - The cost of an answer grows with the plan, not with its depth: what a task takes from its
   parents is computed for all tasks in one pass (`Graph._index`), cycles are searched only inside

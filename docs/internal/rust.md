@@ -75,6 +75,8 @@ The UI (U-01..U-03) comes after the port (decision 44).
   keeps the last value, `NaN` is refused, very long numbers are refused only from Python 3.11, programs
   are found with `shutil.which`, "mentions planmap" compares case-folded text, and an `@AGENTS.md`
   import is found among the words of a line outside code and comments.
+  The limits of a place, a log entry and `get` count Unicode characters, not bytes; places are
+  compared with `str.casefold()`; the command line quotes its hints as a POSIX shell does (`shlex.quote`).
 - New behaviour has at least one test through the command line or MCP, so it can later
   be run against another program.
 - No Rust code, layers or abstractions are added in advance.
